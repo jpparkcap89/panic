@@ -44,7 +44,7 @@ canvas{display:block;border-radius:6px;box-shadow:0 0 0 2px var(--frame),0 10px 
 <body>
 <div class="app">
   <div class="bar">
-    <span class="keys">← → 문 이동 · 1 2 3 (또는 J K L) 사격 · 문을 클릭해도 사격 · P 일시정지 · M 소리 · B 음악 · F 전체 화면</span>
+    <span class="keys">← → 문 이동 · Z X C (또는 1 2 3 · J K L) 사격 · 문을 클릭해도 사격 · P 일시정지 · M 소리 · B 음악 · F 전체 화면</span>
     <span class="btns">
       <button id="fsBtn" type="button" hidden>전체 화면</button>
       <button id="musicBtn" type="button" aria-pressed="false">음악 켜짐</button>
@@ -392,9 +392,9 @@ addEventListener('keydown',e=>{
   if(S.mode!=='play'){if(k==='Enter'||k==='Space')start();return;}
   if(k==='ArrowLeft'||k==='KeyA')move(-1);
   else if(k==='ArrowRight'||k==='KeyD')move(1);
-  else if(k==='Digit1'||k==='KeyJ'||k==='Numpad1')shoot(0);
-  else if(k==='Digit2'||k==='KeyK'||k==='Numpad2')shoot(1);
-  else if(k==='Digit3'||k==='KeyL'||k==='Numpad3')shoot(2);
+  else if(k==='Digit1'||k==='KeyJ'||k==='KeyZ'||k==='Numpad1')shoot(0);
+  else if(k==='Digit2'||k==='KeyK'||k==='KeyX'||k==='Numpad2')shoot(1);
+  else if(k==='Digit3'||k==='KeyL'||k==='KeyC'||k==='Numpad3')shoot(2);
   else if(k==='KeyP'||k==='Escape')S.paused=!S.paused;
   if(k==='KeyM')toggleMute();
   if(k==='KeyB')toggleMusic();
