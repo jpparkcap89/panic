@@ -359,7 +359,7 @@ function spawn(){
 }
 
 function shoot(s){
-  if(S.mode!=='play'||S.paused||S.hitT>0||S.clearT>0||S.cool>0)return;
+  if(S.mode!=='play'||S.paused||S.rest||S.hitT>0||S.clearT>0||S.cool>0)return;
   if(Math.abs(S.viewF-S.view)>0.02)return;
   S.cool=0.2;S.shots++;sfx.shot();
   const i=mod(S.view+s,N),d=doors[i],cx=SLOT_X[s];
@@ -378,8 +378,12 @@ function shoot(s){
   d.holes.push({x:rand(-34,34),y:rand(40,170),life:4});sfx.miss();
 }
 
+// leave the rest screen: any key or tap, once the panel has been up for a moment
+function readyUp(){
+  if(S.rest&&S.rest.t>0.6&&S.rest.count==null){S.rest.count=2.4;sfx.reload();}
+}
 function move(dir){
-  if(S.mode!=='play'||S.paused||S.clearT>0)return;
+  if(S.mode!=='play'||S.paused||S.rest||S.clearT>0)return;
   if(Math.abs(S.viewF-S.view)>0.35)return;
   S.view+=dir;
 }
@@ -390,6 +394,7 @@ addEventListener('keydown',e=>{
   const k=e.code;
   if(['ArrowLeft','ArrowRight','Space'].includes(k))e.preventDefault();
   if(S.mode!=='play'){if(k==='Enter'||k==='Space')start();return;}
+  if(S.rest&&!S.paused&&!['KeyP','Escape','KeyM','KeyB','KeyF'].includes(k)){readyUp();return;}
   if(k==='ArrowLeft'||k==='KeyA')move(-1);
   else if(k==='ArrowRight'||k==='KeyD')move(1);
   else if(k==='Digit1'||k==='KeyJ'||k==='KeyZ'||k==='Numpad1')shoot(0);
@@ -407,12 +412,13 @@ cv.addEventListener('pointerdown',e=>{
   audio();
   if(S.mode!=='play'){start();return;}
   if(S.paused){S.paused=false;return;}
+  if(S.rest){readyUp();return;}
   const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,y=(e.clientY-r.top)/r.height*H;
   if(y>DOOR_T-80&&y<DOOR_T+DOOR_H+20)shoot(x<165?0:x<315?1:2);
 });
 [['pL',()=>move(-1)],['pR',()=>move(1)],['p1',()=>shoot(0)],['p2',()=>shoot(1)],['p3',()=>shoot(2)]].forEach(([id,fn])=>{
   const b=document.getElementById(id);
-  b.addEventListener('pointerdown',e=>{e.preventDefault();audio();b.classList.add('on');if(S.mode!=='play')start();else if(S.paused)S.paused=false;else fn();});
+  b.addEventListener('pointerdown',e=>{e.preventDefault();audio();b.classList.add('on');if(S.mode!=='play')start();else if(S.paused)S.paused=false;else if(S.rest)readyUp();else fn();});
   ['pointerup','pointercancel','pointerleave'].forEach(t=>b.addEventListener(t,()=>b.classList.remove('on')));
   b.addEventListener('contextmenu',e=>e.preventDefault());
 });
@@ -427,15 +433,26 @@ function update(dt){
   // slide the hall toward the chosen door
   const dv=S.view-S.viewF;S.viewF+=Math.sign(dv)*Math.min(Math.abs(dv),dt*7);
 
-  if(S.hitT>0){
+  if(S.rest){
+    // catching your breath: nothing moves until the player is ready, then a 3-2-1 count
+    S.rest.t+=dt;
+    if(S.rest.count!=null){
+      S.rest.count-=dt;
+      if(S.rest.count<=0){
+        if(S.rest.kind==='clear'){S.stage++;S.time=STAGE_TIME;newDoors();S.banner=2.2;sfx.start();}
+        else if(S.time<=0)S.time=35;
+        S.spawnT=1.2;S.rest=null;
+      }
+    }
+  }else if(S.hitT>0){
     S.hitT-=dt;
     if(S.hitT<=0){
       if(S.lives<=0){S.mode='over';S.overT=1.2;}
-      else if(S.time<=0)S.time=35;
+      else S.rest={kind:'hit',t:0,count:null,why:S.hitWhy};
     }
   }else if(S.clearT>0){
     S.clearT-=dt;
-    if(S.clearT<=0){S.stage++;S.time=STAGE_TIME;newDoors();S.spawnT=1.4;S.banner=2.2;sfx.start();}
+    if(S.clearT<=0)S.rest={kind:'clear',t:0,count:null};
   }else{
     S.time-=dt;
     if(S.time<=0){S.time=0;playerHit('시간이 다 됐습니다');}
@@ -480,8 +497,8 @@ function update(dt){
       if(o.drawn){o.drawnT+=dt;if(o.drawnT>=o.fireIn){o.fired=true;o.leaving=true;sfx.enemy();fx.push({type:'enemyshot',x:SLOT_X[mod(i-S.view,N)],life:0.15});playerHit('강도에게 당했습니다');}}
     }
   }
-  if(S.clearT<=0&&S.hitT<=0&&doors.every(d=>d.dep)){
-    S.clearT=3.6;S.bonus=Math.ceil(S.time)*10;addScore(S.bonus);sfx.clear();
+  if(!S.rest&&S.clearT<=0&&S.hitT<=0&&doors.every(d=>d.dep)){
+    S.clearT=2.4;S.bonus=Math.ceil(S.time)*10;addScore(S.bonus);sfx.clear();
     for(const d of doors){if(d.occ&&!d.occ.dead)d.occ.leaving=true;d.bomb=null;}
   }
   updateFx(dt);
@@ -771,6 +788,27 @@ function drawTitle(){
   if(Math.floor(S.t*2)%2)txt('PRESS ENTER',W/2,462,{size:18,color:'#ffd36b',font:'west'});
   txt('또는 화면을 눌러 시작',W/2,490,{size:15});
 }
+function drawRest(){
+  const r=S.rest;
+  ctx.fillStyle='rgba(20,12,7,.62)';ctx.fillRect(0,84,W,H-84);
+  rr(W/2-160,170,320,200,10);ctx.fillStyle='rgba(29,18,10,.95)';ctx.fill();ctx.strokeStyle='#6b4224';ctx.lineWidth=2;ctx.stroke();
+  if(r.kind==='hit'){
+    txt('숨 고르기',W/2,202,{size:26,color:'#ffd36b'});
+    txt(r.why,W/2,236,{size:17,color:'#ff8a70'});
+    for(let k=0;k<S.lives;k++)star(W/2-(S.lives-1)*12+k*24,270,9,'#d8b25a');
+    txt(`남은 보안관 배지 ${S.lives}개`,W/2,296,{size:15,color:'#b39672'});
+  }else{
+    txt(`DAY ${S.stage} 영업 종료`,W/2,202,{size:24,color:'#ffd36b'});
+    txt(`남은 시간 보너스 +${S.bonus.toLocaleString()}`,W/2,236,{size:16});
+    txt(`점수 ${S.score.toLocaleString()}`,W/2,262,{size:16,font:'num'});
+    txt(`다음: DAY ${S.stage+1} · 손님도 강도도 더 바빠집니다`,W/2,294,{size:14,color:'#b39672'});
+  }
+  if(r.count!=null){
+    txt(String(Math.max(1,Math.ceil(r.count/0.8))),W/2,340,{size:30,color:'#ffd36b',font:'west'});
+  }else if(r.t>0.6&&Math.floor(S.t*2)%2===0){
+    txt('준비되면 아무 키나 누르세요 (화면 터치)',W/2,340,{size:15,color:'#e8d8b8'});
+  }
+}
 function drawOver(){
   ctx.fillStyle='rgba(20,12,7,.82)';ctx.fillRect(0,0,W,H);
   txt('GAME OVER',W/2,150,{size:34,color:'#c2412f',font:'west'});
@@ -810,6 +848,7 @@ function draw(){
       txt(S.hitWhy,W/2,260,{size:20,color:'#ff8a70'});txt(`남은 보안관 배지 ${S.lives}개`,W/2,288,{size:15,color:'#b39672'});}
     if(S.clearT>0){rr(W/2-150,226,300,92,8);ctx.fillStyle='rgba(20,12,7,.88)';ctx.fill();
       txt('영업 종료!',W/2,252,{size:24,color:'#ffd36b'});txt(`남은 시간 보너스 +${S.bonus}`,W/2,284,{size:16});txt('내일은 손님도 강도도 더 바빠집니다',W/2,306,{size:13,color:'#b39672'});}
+    if(S.rest)drawRest();
     if(S.paused){ctx.fillStyle='rgba(20,12,7,.7)';ctx.fillRect(0,0,W,H);txt('PAUSE',W/2,H/2-10,{size:28,color:'#ffd36b',font:'west'});txt('P 키나 화면을 눌러 계속',W/2,H/2+24,{size:15,color:'#b39672'});}
   }
   if(S.mode==='over')drawOver();
