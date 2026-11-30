@@ -1,0 +1,512 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>황야 은행 수비대</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rye&family=Do+Hyeon&family=Courier+Prime:wght@700&display=swap">
+<style>
+/* Layout: one saloon-bank screen centered; touch pad below on phones. Single warm look by choice. */
+:root{
+  --bg:#160e09; --frame:#3a2414; --ink:#f3e3c3; --dim:#b39672; --brass:#d8b25a; --blood:#c2412f;
+  --f-west:"Rye", Georgia, serif;
+  --f-ko:"Do Hyeon", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --f-num:"Courier Prime", ui-monospace, Menlo, monospace;
+  color-scheme:dark;
+}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);overflow:hidden;font-family:var(--f-ko);-webkit-user-select:none;user-select:none}
+.app{height:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:8px;background:var(--bg);
+  padding-block:8px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.bar{width:100%;max-width:640px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--dim)}
+.bar .keys{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.bar .btns{display:flex;gap:8px;flex:none}
+.bar button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--frame);border-radius:4px;padding:4px 10px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+.stage{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
+canvas{display:block;border-radius:6px;box-shadow:0 0 0 2px var(--frame),0 10px 40px rgba(0,0,0,.5);touch-action:none;background:#2a180d}
+.pad{display:none;width:100%;max-width:480px;gap:8px;justify-content:space-between;align-items:center;padding-bottom:4px}
+.pad button{flex:1;height:60px;border-radius:12px;border:1px solid var(--frame);background:#2a1a10;color:var(--ink);font-family:var(--f-west);font-size:20px;touch-action:none;-webkit-tap-highlight-color:transparent}
+.pad button.shoot{background:#3a1410;border-color:#6a2418;color:#ffd9b0}
+.pad button.on{filter:brightness(1.6)}
+@media (pointer:coarse){.pad{display:flex}.bar .keys{display:none}}
+</style>
+
+<div class="app">
+  <div class="bar">
+    <span class="keys">← → 문 이동 · 1 2 3 (또는 J K L) 사격 · 문을 클릭해도 사격 · P 일시정지 · M 소리 · F 전체 화면</span>
+    <span class="btns">
+      <button id="fsBtn" type="button" hidden>전체 화면</button>
+      <button id="muteBtn" type="button" aria-pressed="false">소리 켜짐</button>
+    </span>
+  </div>
+  <div class="stage" id="wrap"><canvas id="game" aria-label="황야 은행 수비대 게임 화면"></canvas></div>
+  <div class="pad">
+    <button id="pL" type="button" aria-label="왼쪽 문으로">◀</button>
+    <button id="p1" class="shoot" type="button" aria-label="왼쪽 문 사격">1</button>
+    <button id="p2" class="shoot" type="button" aria-label="가운데 문 사격">2</button>
+    <button id="p3" class="shoot" type="button" aria-label="오른쪽 문 사격">3</button>
+    <button id="pR" type="button" aria-label="오른쪽 문으로">▶</button>
+  </div>
+</div>
+
+<script>
+(()=>{
+const W=480,H=520,N=10;                 // 10 doors around the hall, 3 in view
+const DOOR_T=170,DOOR_H=210,DOOR_W=120,SPACING=150,SLOT_X=[90,240,390];
+const STAGE_TIME=70;
+const wrap=document.getElementById('wrap'),cv=document.getElementById('game'),ctx=cv.getContext('2d');
+let scale=1;
+function fit(){
+  const r=wrap.getBoundingClientRect();
+  let w=r.width,h=w*H/W;if(h>r.height){h=r.height;w=h*W/H;}
+  w=Math.max(160,w);h=w*H/W;
+  cv.style.width=w+'px';cv.style.height=h+'px';
+  const d=Math.min(window.devicePixelRatio||1,2);
+  cv.width=Math.round(w*d);cv.height=Math.round(h*d);scale=cv.width/W;
+}
+addEventListener('resize',fit);if(window.ResizeObserver)new ResizeObserver(fit).observe(wrap);fit();
+
+const rand=(a,b)=>a+Math.random()*(b-a);
+const mod=(n,m)=>((n%m)+m)%m;
+const pick=a=>a[Math.random()*a.length|0];
+
+/* ---------- audio ---------- */
+let ac=null,muted=false;
+try{muted=localStorage.getItem('fb-muted')==='1';}catch(e){}
+const muteBtn=document.getElementById('muteBtn');
+function syncMute(){muteBtn.textContent=muted?'소리 꺼짐':'소리 켜짐';muteBtn.setAttribute('aria-pressed',String(muted));}
+syncMute();
+function toggleMute(){muted=!muted;syncMute();try{localStorage.setItem('fb-muted',muted?'1':'0');}catch(e){}}
+muteBtn.addEventListener('click',()=>{toggleMute();muteBtn.blur();});
+function audio(){if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)();}catch(e){ac=null;}}if(ac&&ac.state==='suspended')ac.resume();}
+function tone(f1,f2,dur,type='square',vol=0.05,when=0){
+  if(!ac||muted)return;const t=ac.currentTime+when,o=ac.createOscillator(),g=ac.createGain();
+  o.type=type;o.frequency.setValueAtTime(f1,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,f2),t+dur);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+dur+0.02);
+}
+let nb=null;
+function noise(dur,vol=0.2,freq=2400){
+  if(!ac||muted)return;
+  if(!nb){nb=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;}
+  const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain(),t=ac.currentTime;
+  s.buffer=nb;f.type='lowpass';f.frequency.setValueAtTime(freq,t);f.frequency.exponentialRampToValueAtTime(100,t+dur);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);s.connect(f).connect(g).connect(ac.destination);s.start(t);s.stop(t+dur);
+}
+const sfx={
+  shot:()=>{noise(0.18,0.25,3000);tone(180,60,0.12,'triangle',0.08);},
+  creak:()=>tone(220,330,0.18,'sawtooth',0.018),
+  coin:()=>{tone(1320,1320,0.07,'square',0.04);tone(1760,1760,0.12,'square',0.04,0.07);},
+  draw:()=>{tone(900,700,0.05,'square',0.05);tone(500,500,0.04,'square',0.04,0.06);},
+  enemy:()=>{noise(0.35,0.3,1800);tone(120,40,0.3,'sawtooth',0.06);},
+  down:()=>tone(400,90,0.35,'triangle',0.06),
+  defuse:()=>{tone(700,1400,0.15,'triangle',0.05);},
+  tick:()=>tone(1500,1500,0.03,'square',0.025),
+  boom:()=>{noise(0.9,0.35,900);tone(90,30,0.8,'sawtooth',0.07);},
+  clear:()=>{[392,494,587,784,988].forEach((f,i)=>tone(f,f,0.14,'triangle',0.06,i*0.11));},
+  start:()=>{[294,392,494,587].forEach((f,i)=>tone(f,f,0.12,'square',0.04,i*0.1));},
+};
+
+/* ---------- fullscreen ---------- */
+const appEl=document.querySelector('.app'),fsBtn=document.getElementById('fsBtn');
+const fsEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
+const fsOK=!!(document.fullscreenEnabled||document.webkitFullscreenEnabled);
+function toggleFs(){try{if(fsEl())(document.exitFullscreen||document.webkitExitFullscreen).call(document);else{const r=(appEl.requestFullscreen||appEl.webkitRequestFullscreen).call(appEl);if(r&&r.catch)r.catch(()=>{});}}catch(e){}}
+if(fsOK){fsBtn.hidden=false;fsBtn.addEventListener('click',()=>{toggleFs();fsBtn.blur();});}
+const syncFs=()=>{fsBtn.textContent=fsEl()?'전체 화면 끝':'전체 화면';setTimeout(fit,50);};
+document.addEventListener('fullscreenchange',syncFs);document.addEventListener('webkitfullscreenchange',syncFs);
+
+/* ---------- state ---------- */
+let hi=0;try{hi=+localStorage.getItem('fb-hi')||0;}catch(e){}
+const S={mode:'title',t:0,score:0,lives:3,stage:1,view:0,viewF:0,time:STAGE_TIME,spawnT:1.2,cool:0,hitT:0,hitWhy:'',clearT:0,bonus:0,overT:0,paused:false,shots:0,hits:0,flash:0,shake:0};
+let doors=[],pops=[],fx=[];
+const COATS=['#3b6ea5','#7a4b8c','#2f7d5b','#9c5a2e','#8a2f3c','#5a6b7d'];
+const HATS=['#6b4a2b','#8a6a43','#4a3a2a','#c2a46a','#3e2c20'];
+const SKINS=['#f0c8a0','#d9a77c','#b9825a','#8d5a3b','#f5d7b8'];
+const TIES=['#c2412f','#d8b25a','#2c4f7c','#efe6d2'];
+function newDoors(){doors=Array.from({length:N},()=>({o:0,occ:null,dep:false,bomb:null,holes:[]}));}
+newDoors();
+const visibleIdx=i=>Math.abs(S.viewF-S.view)<0.02&&[0,1,2].some(s=>mod(S.view+s,N)===i);
+
+function newGame(){
+  Object.assign(S,{mode:'play',score:0,lives:3,stage:1,view:0,viewF:0,time:STAGE_TIME,spawnT:1.4,cool:0,hitT:0,clearT:0,bonus:0,shots:0,hits:0,paused:false,flash:0,shake:0});
+  newDoors();pops=[];fx=[];sfx.start();
+  S.banner=2.2;
+}
+function addScore(v){S.score+=v;if(S.score>hi){hi=S.score;try{localStorage.setItem('fb-hi',String(hi));}catch(e){}}}
+function pop(x,y,text,color='#f3e3c3'){pops.push({x,y,text,color,life:1.1});}
+
+function playerHit(why){
+  if(S.hitT>0)return;
+  S.lives--;S.hitT=2;S.hitWhy=why;S.flash=0.5;S.shake=0.5;
+  for(const d of doors){if(d.occ&&!d.occ.dead)d.occ.leaving=true;d.bomb=null;}
+}
+
+function spawn(){
+  const st=S.stage;
+  // dynamite: from stage 2, planted on a door out of view so you have to go and find it
+  if(st>=2&&!doors.some(d=>d.bomb)&&Math.random()<0.14){
+    const c=[...Array(N).keys()].filter(i=>!visibleIdx(i)&&!doors[i].occ&&doors[i].o<0.05);
+    if(c.length){doors[pick(c)].bomb={t:7,tick:7};return;}
+  }
+  const free=[0,1,2].map(s=>mod(S.view+s,N)).filter(i=>!doors[i].occ&&!doors[i].bomb&&doors[i].o<0.05);
+  if(!free.length)return;
+  const i=pick(free),r=Math.random();
+  const pTrick=st>=2?0.15:0,pRob=0.36;
+  const kind=r<pTrick?'trick':r<pTrick+pRob?'rob':'cust';
+  const speed=Math.max(0.55,1-0.07*(st-1));
+  doors[i].occ={kind,t:0,dead:false,leaving:false,paid:false,drawn:false,drawnT:0,revealed:false,flashT:0,
+    drawAt:rand(0.55,1.1)*speed,fireIn:Math.max(0.3,0.55-0.03*(st-1)),
+    look:{coat:pick(COATS),hat:pick(HATS),skin:pick(SKINS),tie:pick(TIES),stache:Math.random()<0.4}};
+  sfx.creak();
+}
+
+function shoot(s){
+  if(S.mode!=='play'||S.paused||S.hitT>0||S.clearT>0||S.cool>0)return;
+  if(Math.abs(S.viewF-S.view)>0.02)return;
+  S.cool=0.2;S.shots++;sfx.shot();
+  const i=mod(S.view+s,N),d=doors[i],cx=SLOT_X[s];
+  fx.push({type:'muzzle',x:cx,y:DOOR_T+95,life:0.12});
+  if(d.bomb){d.bomb=null;S.hits++;addScore(200);pop(cx,DOOR_T+110,'해체 +200','#ffd36b');sfx.defuse();return;}
+  const o=d.occ;
+  if(o&&!o.dead&&!o.leaving&&d.o>0.6){
+    o.dead=true;o.deadT=0;o.fall=Math.random()<0.5?-1:1;
+    if(o.kind==='cust'){pop(cx,DOOR_T+60,'손님을 쐈다!','#ff8a70');playerHit('손님을 쐈습니다');return;}
+    S.hits++;
+    const pts=o.kind==='trick'?500:o.drawn?300:200;
+    pop(cx,DOOR_T+60,o.kind==='trick'?'변장 간파 +500':o.drawn?'맞대결 +300':'+200',o.kind==='trick'?'#ffd36b':'#f3e3c3');
+    addScore(pts);sfx.down();
+    return;
+  }
+  d.holes.push({x:rand(-34,34),y:rand(40,170),life:4});
+}
+
+function move(dir){
+  if(S.mode!=='play'||S.paused||S.clearT>0)return;
+  if(Math.abs(S.viewF-S.view)>0.35)return;
+  S.view+=dir;
+}
+
+/* ---------- input ---------- */
+addEventListener('keydown',e=>{
+  audio();
+  const k=e.code;
+  if(['ArrowLeft','ArrowRight','Space'].includes(k))e.preventDefault();
+  if(S.mode!=='play'){if(k==='Enter'||k==='Space')start();return;}
+  if(k==='ArrowLeft'||k==='KeyA')move(-1);
+  else if(k==='ArrowRight'||k==='KeyD')move(1);
+  else if(k==='Digit1'||k==='KeyJ'||k==='Numpad1')shoot(0);
+  else if(k==='Digit2'||k==='KeyK'||k==='Numpad2')shoot(1);
+  else if(k==='Digit3'||k==='KeyL'||k==='Numpad3')shoot(2);
+  else if(k==='KeyP'||k==='Escape')S.paused=!S.paused;
+  if(k==='KeyM')toggleMute();
+  if(k==='KeyF'&&fsOK)toggleFs();
+});
+addEventListener('blur',()=>{if(S.mode==='play')S.paused=true;});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.mode==='play')S.paused=true;});
+function start(){if(S.mode==='title'||(S.mode==='over'&&S.overT<=0)){audio();newGame();}}
+cv.addEventListener('pointerdown',e=>{
+  audio();
+  if(S.mode!=='play'){start();return;}
+  if(S.paused){S.paused=false;return;}
+  const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,y=(e.clientY-r.top)/r.height*H;
+  if(y>DOOR_T-80&&y<DOOR_T+DOOR_H+20)shoot(x<165?0:x<315?1:2);
+});
+[['pL',()=>move(-1)],['pR',()=>move(1)],['p1',()=>shoot(0)],['p2',()=>shoot(1)],['p3',()=>shoot(2)]].forEach(([id,fn])=>{
+  const b=document.getElementById(id);
+  b.addEventListener('pointerdown',e=>{e.preventDefault();audio();b.classList.add('on');if(S.mode!=='play')start();else if(S.paused)S.paused=false;else fn();});
+  ['pointerup','pointercancel','pointerleave'].forEach(t=>b.addEventListener(t,()=>b.classList.remove('on')));
+  b.addEventListener('contextmenu',e=>e.preventDefault());
+});
+
+/* ---------- update ---------- */
+function update(dt){
+  S.t+=dt;
+  if(S.mode==='over'){S.overT-=dt;}
+  if(S.mode!=='play'){updateFx(dt);return;}
+  S.cool=Math.max(0,S.cool-dt);S.flash=Math.max(0,S.flash-dt);S.shake=Math.max(0,S.shake-dt);S.banner=Math.max(0,(S.banner||0)-dt);
+  // slide the hall toward the chosen door
+  const dv=S.view-S.viewF;S.viewF+=Math.sign(dv)*Math.min(Math.abs(dv),dt*7);
+
+  if(S.hitT>0){
+    S.hitT-=dt;
+    if(S.hitT<=0){
+      if(S.lives<=0){S.mode='over';S.overT=1.2;}
+      else if(S.time<=0)S.time=35;
+    }
+  }else if(S.clearT>0){
+    S.clearT-=dt;
+    if(S.clearT<=0){S.stage++;S.time=STAGE_TIME;newDoors();S.spawnT=1.4;S.banner=2.2;sfx.start();}
+  }else{
+    S.time-=dt;
+    if(S.time<=0){S.time=0;playerHit('시간이 다 됐습니다');}
+    S.spawnT-=dt;
+    if(S.spawnT<=0){S.spawnT=rand(0.7,1.4)*Math.max(0.5,1-0.07*(S.stage-1));spawn();}
+  }
+
+  for(let i=0;i<N;i++){
+    const d=doors[i],o=d.occ;
+    const want=o&&!o.leaving?1:0;
+    d.o+=Math.sign(want-d.o)*Math.min(Math.abs(want-d.o),dt*6);
+    for(const h of d.holes)h.life-=dt;d.holes=d.holes.filter(h=>h.life>0);
+    if(d.bomb&&S.hitT<=0&&S.clearT<=0){
+      d.bomb.t-=dt;
+      if(Math.ceil(d.bomb.t)<d.bomb.tick){d.bomb.tick=Math.ceil(d.bomb.t);sfx.tick();}
+      if(d.bomb.t<=0){d.bomb=null;sfx.boom();fx.push({type:'boom',life:0.6});playerHit('다이너마이트가 터졌습니다');}
+    }
+    if(!o)continue;
+    if(o.leaving&&d.o<=0.01){d.occ=null;continue;}
+    if(o.dead){o.deadT+=dt;if(o.deadT>0.7)o.leaving=true;continue;}
+    if(o.leaving||d.o<0.98||S.hitT>0)continue;
+    o.t+=dt;o.flashT=Math.max(0,o.flashT-dt);
+    if(o.kind==='cust'){
+      if(o.t>=1.0&&!o.paid){
+        o.paid=true;
+        if(!d.dep){d.dep=true;addScore(100);pop(SLOT_X[mod(i-S.view,N)]||W/2,DOOR_T+40,'입금 +100','#ffd36b');}
+        else addScore(30);
+        sfx.coin();
+      }
+      if(o.t>=1.5)o.leaving=true;
+    }else if(o.kind==='trick'){
+      if(o.t>=0.7){o.kind='rob';o.revealed=true;o.flashT=0.2;o.t=0;o.drawAt=0.25;sfx.draw();}
+    }else if(o.kind==='rob'){
+      if(!visibleIdx(i)){if(o.t>2.6)o.leaving=true;continue;}
+      if(!o.drawn&&o.t>=o.drawAt){o.drawn=true;sfx.draw();}
+      if(o.drawn){o.drawnT+=dt;if(o.drawnT>=o.fireIn){o.fired=true;o.leaving=true;sfx.enemy();fx.push({type:'enemyshot',x:SLOT_X[mod(i-S.view,N)],life:0.15});playerHit('강도에게 당했습니다');}}
+    }
+  }
+  if(S.clearT<=0&&S.hitT<=0&&doors.every(d=>d.dep)){
+    S.clearT=3.6;S.bonus=Math.ceil(S.time)*10;addScore(S.bonus);sfx.clear();
+    for(const d of doors){if(d.occ&&!d.occ.dead)d.occ.leaving=true;d.bomb=null;}
+  }
+  updateFx(dt);
+}
+function updateFx(dt){
+  for(const p of pops){p.life-=dt;p.y-=24*dt;}pops=pops.filter(p=>p.life>0);
+  for(const f of fx)f.life-=dt;fx=fx.filter(f=>f.life>0);
+}
+
+/* ---------- drawing ---------- */
+function txt(s,x,y,{size=14,color='#f3e3c3',align='center',font='ko'}={}){
+  const fam=font==='west'?'Rye,Georgia,serif':font==='num'?'"Courier Prime",ui-monospace,Menlo,monospace':'"Do Hyeon","Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+  ctx.font=`${font==='num'?'700 ':''}${size}px ${fam}`;ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillStyle=color;ctx.fillText(s,x,y);
+}
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function star(x,y,r,col){
+  ctx.fillStyle=col;ctx.beginPath();
+  for(let k=0;k<10;k++){const a=-Math.PI/2+k*Math.PI/5,rr2=k%2?r*0.45:r;ctx.lineTo(x+Math.cos(a)*rr2,y+Math.sin(a)*rr2);}
+  ctx.closePath();ctx.fill();
+}
+
+function drawWall(){
+  const g=ctx.createLinearGradient(0,84,0,430);g.addColorStop(0,'#7c4f2c');g.addColorStop(1,'#5e3a1f');
+  ctx.fillStyle=g;ctx.fillRect(0,84,W,346);
+  // planks scroll with the hall
+  const off=mod(-S.viewF*SPACING,26);
+  ctx.strokeStyle='rgba(30,16,8,.35)';ctx.lineWidth=1;
+  for(let x=off-26;x<W+26;x+=26){ctx.beginPath();ctx.moveTo(x,84);ctx.lineTo(x,388);ctx.stroke();}
+  // wainscot
+  ctx.fillStyle='#4a2c17';ctx.fillRect(0,388,W,42);
+  ctx.fillStyle='#6b4224';ctx.fillRect(0,388,W,4);
+  // crown molding
+  ctx.fillStyle='#3a2414';ctx.fillRect(0,84,W,8);ctx.fillStyle='#8f6138';ctx.fillRect(0,92,W,2);
+}
+function drawCounter(){
+  ctx.fillStyle='#3d2514';ctx.fillRect(0,430,W,H-430);
+  const g=ctx.createLinearGradient(0,430,0,452);g.addColorStop(0,'#b07a44');g.addColorStop(1,'#6b4224');
+  ctx.fillStyle=g;ctx.fillRect(0,430,W,22);
+  ctx.fillStyle='#d8b25a';ctx.fillRect(0,470,W,4);ctx.fillStyle='#8a6a2a';ctx.fillRect(0,474,W,2);
+  for(let x=20;x<W;x+=60){ctx.fillStyle='#d8b25a';ctx.fillRect(x,474,4,46);}
+  // teller's brass nameplate
+  rr(W/2-90,482,180,26,4);ctx.fillStyle='#c9a24a';ctx.fill();ctx.strokeStyle='#7a5a1e';ctx.stroke();
+  txt('FRONTIER SAVINGS & LOAN',W/2,495,{size:11,color:'#3a2414',font:'west'});
+}
+function drawPerson(o,cx,base){
+  const L=o.look,isRob=o.kind==='rob',t=S.t;
+  ctx.save();
+  let y=base;
+  if(o.dead){const k=Math.min(1,o.deadT*2.5);ctx.translate(cx,y+k*40);ctx.rotate(o.fall*k*0.9);ctx.globalAlpha=1-Math.max(0,o.deadT-0.4)*2;}
+  else ctx.translate(cx,y);
+  const coat=isRob&&!o.revealed?'#26242c':L.coat;
+  // body
+  rr(-32,-122,64,122,10);ctx.fillStyle=coat;ctx.fill();
+  ctx.fillStyle='#efe6d2';ctx.beginPath();ctx.moveTo(-11,-122);ctx.lineTo(11,-122);ctx.lineTo(0,-90);ctx.closePath();ctx.fill();
+  if(!isRob||o.revealed){ctx.fillStyle=L.tie;ctx.fillRect(-3,-118,6,22);}
+  // belt + holster
+  ctx.fillStyle='#2a1a10';ctx.fillRect(-32,-40,64,7);
+  if(isRob&&!o.drawn){ctx.fillStyle='#3b3b40';ctx.fillRect(22,-38,10,22);}
+  // arms
+  ctx.fillStyle=coat;
+  ctx.fillRect(-42,-114,11,72);
+  if(isRob&&o.drawn){
+    ctx.fillRect(28,-112,11,30);ctx.fillRect(18,-92,24,12);       // arm raised toward you
+    ctx.fillStyle='#3b3b40';ctx.fillRect(4,-100,22,12);            // revolver
+    ctx.fillStyle='#111';ctx.beginPath();ctx.arc(4,-94,5,0,Math.PI*2);ctx.fill();
+    if(o.fired){ctx.fillStyle='#fff3b0';ctx.beginPath();ctx.arc(2,-94,16,0,Math.PI*2);ctx.fill();}
+  }else ctx.fillRect(31,-114,11,72);
+  // hands + money bag
+  ctx.fillStyle=L.skin;ctx.fillRect(-42,-44,11,9);if(!(isRob&&o.drawn))ctx.fillRect(31,-44,11,9);
+  if(o.kind==='cust'&&o.t>0.45&&!o.dead){
+    const lift=Math.min(1,(o.t-0.45)*4)*26,by=-50-lift;
+    ctx.fillStyle='#c9a46a';ctx.beginPath();ctx.ellipse(0,by,17,15,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#8a6a3a';ctx.fillRect(-7,by-19,14,6);
+    txt('$',0,by+1,{size:16,color:'#5a3a14',font:'west'});
+  }
+  // head
+  ctx.fillStyle=L.skin;ctx.beginPath();ctx.arc(0,-140,18,0,Math.PI*2);ctx.fill();
+  const shifty=o.kind==='trick'?Math.sin(t*9)*2.5:0;      // the tell: eyes that keep darting
+  ctx.fillStyle='#1b120c';ctx.fillRect(-8+shifty,-145,4,4);ctx.fillRect(4+shifty,-145,4,4);
+  if(isRob){
+    ctx.fillStyle='#b8322c';ctx.fillRect(-18,-138,36,9);
+    ctx.beginPath();ctx.moveTo(-18,-131);ctx.lineTo(18,-131);ctx.lineTo(0,-114);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#e8d8c0';for(let k=-12;k<=12;k+=8)ctx.fillRect(k,-134,2,2);
+    ctx.fillStyle='#1b120c';ctx.fillRect(-9,-149,6,2);ctx.fillRect(3,-149,6,2);   // scowl
+  }else{
+    if(L.stache){ctx.fillStyle='#4a3020';ctx.fillRect(-8,-133,16,3);}
+    ctx.strokeStyle='#5a2a1a';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(0,-134,5,0.2,Math.PI-0.2);ctx.stroke();
+  }
+  // hat
+  const hat=isRob?'#141218':L.hat;
+  ctx.fillStyle=hat;ctx.beginPath();ctx.ellipse(0,-155,32,6,0,0,Math.PI*2);ctx.fill();
+  rr(-17,-180,34,26,6);ctx.fill();
+  ctx.fillStyle=isRob?'#5a1a14':'#2a1a10';ctx.fillRect(-17,-160,34,4);
+  if(o.flashT>0){ctx.globalAlpha=o.flashT*4;ctx.fillStyle='#fff';ctx.fillRect(-45,-185,90,190);}
+  ctx.restore();
+}
+function drawDoor(idx,cx){
+  const i=mod(idx,N),d=doors[i],L=cx-DOOR_W/2,T=DOOR_T;
+  // frame + fan transom
+  ctx.fillStyle='#3a2414';ctx.fillRect(L-12,T-4,DOOR_W+24,DOOR_H+4);
+  ctx.beginPath();ctx.arc(cx,T,72,Math.PI,0);ctx.fill();
+  ctx.fillStyle='#e6c27a';ctx.beginPath();ctx.arc(cx,T,58,Math.PI,0);ctx.fill();
+  ctx.strokeStyle='#3a2414';ctx.lineWidth=3;
+  for(let k=1;k<6;k++){const a=Math.PI+k*Math.PI/6;ctx.beginPath();ctx.moveTo(cx,T);ctx.lineTo(cx+Math.cos(a)*58,T+Math.sin(a)*58);ctx.stroke();}
+  ctx.fillStyle='#3a2414';ctx.fillRect(L-12,T-4,DOOR_W+24,6);
+  // door number plaque
+  ctx.fillStyle='#3a2414';ctx.beginPath();ctx.arc(cx,T,22,Math.PI,0);ctx.fill();
+  txt(String(i+1),cx,T-10,{size:14,color:'#e6c27a',font:'west'});
+  // doorway
+  ctx.fillStyle='#140c07';ctx.fillRect(L,T,DOOR_W,DOOR_H);
+  if(d.occ){ctx.save();ctx.beginPath();ctx.rect(L,T,DOOR_W,DOOR_H);ctx.clip();drawPerson(d.occ,cx,T+DOOR_H);ctx.restore();}
+  // two swinging panels
+  const pw=(DOOR_W/2)*(1-d.o);
+  const panel=(x,w,flip)=>{
+    if(w<1)return;
+    ctx.fillStyle='#7a4a26';ctx.fillRect(x,T,w,DOOR_H);
+    ctx.fillStyle='#8d5a2f';ctx.fillRect(x+w*0.15,T+16,w*0.7,78);ctx.fillRect(x+w*0.15,T+110,w*0.7,84);
+    ctx.fillStyle='#5a3418';ctx.fillRect(flip?x:x+w-3,T,3,DOOR_H);
+    if(w>20){ctx.fillStyle='#d8b25a';ctx.beginPath();ctx.arc(flip?x+6:x+w-6,T+110,3,0,Math.PI*2);ctx.fill();}
+  };
+  panel(L,pw,false);panel(L+DOOR_W-pw,pw,true);
+  for(const h of d.holes){if(d.o<0.5){ctx.fillStyle='rgba(10,5,2,.85)';ctx.beginPath();ctx.arc(cx+h.x,T+h.y,3,0,Math.PI*2);ctx.fill();}}
+  // dynamite bundle with a burning fuse
+  if(d.bomb){
+    const by=T+118;
+    ctx.fillStyle='#b8322c';for(let k=-1;k<=1;k++)ctx.fillRect(cx+k*11-5,by-24,10,46);
+    ctx.fillStyle='#2a1a10';ctx.fillRect(cx-18,by-6,36,5);
+    ctx.strokeStyle='#efe6d2';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(cx,by-24);ctx.quadraticCurveTo(cx+14,by-40,cx+8,by-50);ctx.stroke();
+    if(Math.floor(S.t*14)%2){ctx.fillStyle='#ffd36b';ctx.beginPath();ctx.arc(cx+8,by-52,5,0,Math.PI*2);ctx.fill();}
+    txt(Math.ceil(d.bomb.t)+'',cx,by+40,{size:22,color:'#ffd36b',font:'num'});
+  }
+}
+function drawLedger(){
+  // the teller's ledger: one stamp per door, gold when that door has made a deposit
+  const sw=40,gap=6,x0=(W-(N*sw+(N-1)*gap))/2,y=40;
+  for(let i=0;i<N;i++){
+    const d=doors[i],x=x0+i*(sw+gap);
+    const inView=[0,1,2].some(s=>mod(S.view+s,N)===i);
+    rr(x,y,sw,30,4);
+    ctx.fillStyle=d.bomb&&Math.floor(S.t*6)%2?'#8a2018':'#2a1a10';ctx.fill();
+    ctx.lineWidth=inView?2:1;ctx.strokeStyle=inView?'#f3e3c3':'#5a3a20';ctx.stroke();
+    if(d.dep){ctx.fillStyle='#d8b25a';ctx.beginPath();ctx.arc(x+sw/2,y+15,10,0,Math.PI*2);ctx.fill();txt('$',x+sw/2,y+16,{size:13,color:'#5a3a14',font:'west'});}
+    else txt(String(i+1),x+sw/2,y+16,{size:13,color:'#b39672',font:'num'});
+  }
+  // time fuse
+  const f=Math.max(0,S.time/STAGE_TIME);
+  ctx.fillStyle='#2a1a10';ctx.fillRect(14,76,W-28,6);
+  ctx.fillStyle=S.time<15?'#c2412f':'#d8b25a';ctx.fillRect(14,76,(W-28)*f,6);
+}
+function drawHud(){
+  ctx.fillStyle='#1d120a';ctx.fillRect(0,0,W,84);
+  txt('SCORE',14,14,{size:10,color:'#b39672',align:'left',font:'west'});
+  txt(String(S.score).padStart(6,'0'),14,29,{size:16,align:'left',font:'num'});
+  txt('HIGH',W/2,14,{size:10,color:'#b39672',font:'west'});
+  txt(String(hi).padStart(6,'0'),W/2,29,{size:16,font:'num'});
+  txt('DAY '+S.stage,W-14,14,{size:10,color:'#b39672',align:'right',font:'west'});
+  for(let k=0;k<Math.max(0,S.lives);k++)star(W-22-k*20,29,8,'#d8b25a');
+}
+function drawTitle(){
+  ctx.fillStyle='rgba(20,12,7,.78)';ctx.fillRect(0,0,W,H);
+  txt('FRONTIER SAVINGS',W/2,62,{size:15,color:'#d8b25a',font:'west'});
+  txt('황야 은행 수비대',W/2,108,{size:46,color:'#f3e3c3'});
+  ctx.fillStyle='#d8b25a';ctx.fillRect(W/2-110,138,220,2);
+  const rows=[
+    [{kind:'cust',t:0.8},'손님','쏘지 마세요 · 돈을 맡기면 장부에 도장'],
+    [{kind:'rob',t:0,drawn:true},'강도','총을 쏘기 전에 먼저 쏘세요'],
+    [{kind:'trick',t:0},'변장 강도','눈동자가 흔들리면 수상한 손님'],
+  ];
+  rows.forEach(([o,name,desc],k)=>{
+    const y=228+k*86;
+    Object.assign(o,{look:{coat:COATS[k],hat:HATS[k],skin:SKINS[k],tie:TIES[k],stache:k===0},dead:false,flashT:0});
+    ctx.save();ctx.translate(70,y);ctx.scale(0.42,0.42);drawPerson(o,0,0);ctx.restore();
+    txt(name,120,y-46,{size:18,align:'left',color:'#ffd36b'});
+    txt(desc,120,y-22,{size:14,align:'left',color:'#e8d8b8'});
+  });
+  txt('10개 문 모두에서 입금을 받으면 하루 끝 · 둘째 날부터 다이너마이트 주의',W/2,428,{size:13,color:'#b39672'});
+  if(Math.floor(S.t*2)%2)txt('PRESS ENTER',W/2,462,{size:18,color:'#ffd36b',font:'west'});
+  txt('또는 화면을 눌러 시작',W/2,490,{size:15});
+}
+function drawOver(){
+  ctx.fillStyle='rgba(20,12,7,.82)';ctx.fillRect(0,0,W,H);
+  txt('GAME OVER',W/2,150,{size:34,color:'#c2412f',font:'west'});
+  const acc=S.shots?Math.round(S.hits/S.shots*100):0;
+  [['버틴 날',S.stage+'일'],['명중률',acc+'%'],['점수',S.score.toLocaleString()]].forEach(([a,b],k)=>{
+    txt(a,W/2-90,214+k*34,{size:18,align:'left',color:'#b39672'});txt(b,W/2+90,214+k*34,{size:18,align:'right',font:'num'});
+  });
+  if(S.overT<=0&&Math.floor(S.t*2)%2)txt('ENTER / 화면 터치로 다시 시작',W/2,380,{size:16,color:'#ffd36b'});
+}
+function draw(){
+  ctx.setTransform(scale,0,0,scale,0,0);
+  ctx.fillStyle='#2a180d';ctx.fillRect(0,0,W,H);
+  if(S.shake>0)ctx.translate(rand(-4,4)*S.shake,rand(-4,4)*S.shake);
+  drawWall();
+  const base=Math.floor(S.viewF);
+  for(let k=-1;k<=3;k++){const idx=base+k,cx=SLOT_X[0]+(idx-S.viewF)*SPACING;if(cx>-90&&cx<W+90)drawDoor(idx,cx);}
+  // hanging lamps between doors
+  for(let k=-1;k<=3;k++){const cx=SLOT_X[0]+(base+k-S.viewF)*SPACING+SPACING/2;
+    ctx.strokeStyle='#2a1a10';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(cx,94);ctx.lineTo(cx,120);ctx.stroke();
+    ctx.fillStyle='#ffd36b';ctx.beginPath();ctx.arc(cx,128,7,0,Math.PI*2);ctx.fill();ctx.fillStyle='rgba(255,211,107,.12)';ctx.beginPath();ctx.arc(cx,128,26,0,Math.PI*2);ctx.fill();}
+  drawCounter();
+  for(const f of fx){
+    if(f.type==='muzzle'){ctx.fillStyle=`rgba(255,240,180,${f.life*6})`;ctx.beginPath();ctx.arc(f.x,f.y,30,0,Math.PI*2);ctx.fill();}
+    if(f.type==='enemyshot'&&f.x){ctx.fillStyle=`rgba(255,240,180,${f.life*5})`;ctx.beginPath();ctx.arc(f.x,DOOR_T+120,60,0,Math.PI*2);ctx.fill();}
+    if(f.type==='boom'){ctx.fillStyle=`rgba(255,160,60,${f.life})`;ctx.fillRect(0,0,W,H);}
+  }
+  for(const p of pops){ctx.globalAlpha=Math.min(1,p.life*2);txt(p.text,p.x,p.y,{size:18,color:p.color});}
+  ctx.globalAlpha=1;
+  ctx.setTransform(scale,0,0,scale,0,0);
+  drawHud();drawLedger();
+  if(S.flash>0){ctx.fillStyle=`rgba(194,65,47,${S.flash})`;ctx.fillRect(0,84,W,H-84);}
+  if(S.mode==='title'){drawTitle();return;}
+  if(S.mode==='play'){
+    if(S.banner>0){ctx.globalAlpha=Math.min(1,S.banner*2);rr(W/2-130,236,260,70,8);ctx.fillStyle='rgba(20,12,7,.85)';ctx.fill();
+      txt('DAY '+S.stage,W/2,258,{size:22,color:'#ffd36b',font:'west'});txt('은행 문을 엽니다',W/2,286,{size:16});ctx.globalAlpha=1;}
+    if(S.hitT>0&&S.lives>0){rr(W/2-140,236,280,70,8);ctx.fillStyle='rgba(20,12,7,.85)';ctx.fill();
+      txt(S.hitWhy,W/2,260,{size:20,color:'#ff8a70'});txt(`남은 보안관 배지 ${S.lives}개`,W/2,288,{size:15,color:'#b39672'});}
+    if(S.clearT>0){rr(W/2-150,226,300,92,8);ctx.fillStyle='rgba(20,12,7,.88)';ctx.fill();
+      txt('영업 종료!',W/2,252,{size:24,color:'#ffd36b'});txt(`남은 시간 보너스 +${S.bonus}`,W/2,284,{size:16});txt('내일은 손님도 강도도 더 바빠집니다',W/2,306,{size:13,color:'#b39672'});}
+    if(S.paused){ctx.fillStyle='rgba(20,12,7,.7)';ctx.fillRect(0,0,W,H);txt('PAUSE',W/2,H/2-10,{size:28,color:'#ffd36b',font:'west'});txt('P 키나 화면을 눌러 계속',W/2,H/2+24,{size:15,color:'#b39672'});}
+  }
+  if(S.mode==='over')drawOver();
+}
+
+let last=performance.now();
+function frame(now){
+  const dt=Math.max(0,Math.min(1/30,(now-last)/1000));last=Math.max(last,now);
+  if(!S.paused)update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+
+</body></html>
