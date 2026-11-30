@@ -1,6 +1,16 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="황야 은행 수비대">
+<meta name="theme-color" content="#160e09">
+<meta name="description" content="서부 시대 은행의 창구 12개를 지키며 손님과 강도를 순간적으로 가려 쏘는 슈팅 게임.">
+<style>html,body{margin:0}body{font-size:14px}[hidden]{display:none!important}:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);box-sizing:border-box}</style>
 <title>황야 은행 수비대</title>
-<meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rye&family=Do+Hyeon&family=Courier+Prime:wght@700&display=swap">
 <style>
@@ -30,11 +40,14 @@ canvas{display:block;border-radius:6px;box-shadow:0 0 0 2px var(--frame),0 10px 
 @media (pointer:coarse){.pad{display:flex}.bar .keys{display:none}}
 </style>
 
+</head>
+<body>
 <div class="app">
   <div class="bar">
-    <span class="keys">← → 문 이동 · 1 2 3 (또는 J K L) 사격 · 문을 클릭해도 사격 · P 일시정지 · M 소리 · F 전체 화면</span>
+    <span class="keys">← → 문 이동 · 1 2 3 (또는 J K L) 사격 · 문을 클릭해도 사격 · P 일시정지 · M 소리 · B 음악 · F 전체 화면</span>
     <span class="btns">
       <button id="fsBtn" type="button" hidden>전체 화면</button>
+      <button id="musicBtn" type="button" aria-pressed="false">음악 켜짐</button>
       <button id="muteBtn" type="button" aria-pressed="false">소리 켜짐</button>
     </span>
   </div>
@@ -50,9 +63,13 @@ canvas{display:block;border-radius:6px;box-shadow:0 0 0 2px var(--frame),0 10px 
 
 <script>
 (()=>{
-const W=480,H=520,N=10;                 // 10 doors around the hall, 3 in view
+const W=480,H=520,N=12;                 // 12 teller doors around the hall, 3 in view
 const DOOR_T=170,DOOR_H=210,DOOR_W=120,SPACING=150,SLOT_X=[90,240,390];
 const STAGE_TIME=70;
+const START_BADGES=5;     // sheriff badges (lives) at the start
+const BADGE_EVERY=4000;   // a bonus badge every 4,000 points
+const MAX_BADGES=9;
+const BOMB_FUSE=7;        // seconds from planting to the blast
 const wrap=document.getElementById('wrap'),cv=document.getElementById('game'),ctx=cv.getContext('2d');
 let scale=1;
 function fit(){
@@ -77,33 +94,193 @@ function syncMute(){muteBtn.textContent=muted?'소리 꺼짐':'소리 켜짐';mu
 syncMute();
 function toggleMute(){muted=!muted;syncMute();try{localStorage.setItem('fb-muted',muted?'1':'0');}catch(e){}}
 muteBtn.addEventListener('click',()=>{toggleMute();muteBtn.blur();});
-function audio(){if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)();}catch(e){ac=null;}}if(ac&&ac.state==='suspended')ac.resume();}
-function tone(f1,f2,dur,type='square',vol=0.05,when=0){
-  if(!ac||muted)return;const t=ac.currentTime+when,o=ac.createOscillator(),g=ac.createGain();
-  o.type=type;o.frequency.setValueAtTime(f1,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,f2),t+dur);
-  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+dur+0.02);
-}
-let nb=null;
-function noise(dur,vol=0.2,freq=2400){
-  if(!ac||muted)return;
-  if(!nb){nb=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;}
-  const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain(),t=ac.currentTime;
-  s.buffer=nb;f.type='lowpass';f.frequency.setValueAtTime(freq,t);f.frequency.exponentialRampToValueAtTime(100,t+dur);
-  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);s.connect(f).connect(g).connect(ac.destination);s.start(t);s.stop(t+dur);
-}
-const sfx={
-  shot:()=>{noise(0.18,0.25,3000);tone(180,60,0.12,'triangle',0.08);},
-  creak:()=>tone(220,330,0.18,'sawtooth',0.018),
-  coin:()=>{tone(1320,1320,0.07,'square',0.04);tone(1760,1760,0.12,'square',0.04,0.07);},
-  draw:()=>{tone(900,700,0.05,'square',0.05);tone(500,500,0.04,'square',0.04,0.06);},
-  enemy:()=>{noise(0.35,0.3,1800);tone(120,40,0.3,'sawtooth',0.06);},
-  down:()=>tone(400,90,0.35,'triangle',0.06),
-  defuse:()=>{tone(700,1400,0.15,'triangle',0.05);},
-  tick:()=>tone(1500,1500,0.03,'square',0.025),
-  boom:()=>{noise(0.9,0.35,900);tone(90,30,0.8,'sawtooth',0.07);},
-  clear:()=>{[392,494,587,784,988].forEach((f,i)=>tone(f,f,0.14,'triangle',0.06,i*0.11));},
-  start:()=>{[294,392,494,587].forEach((f,i)=>tone(f,f,0.12,'square',0.04,i*0.1));},
+/* Real recordings go here: publish the files beside the page and list them, e.g.
+   {shot:'sounds/shot.mp3', enemy:'sounds/enemy.mp3', music:'sounds/music.mp3'}.
+   Any sound listed replaces its synthesized version; the rest stay synthesized. */
+const SOUND_FILES={              // AAC audio in MP4 containers, trimmed from the provided recordings
+  music:'sounds/music.mp4',      // western track, 56.48 s loop
+  shot:'sounds/shot.mp4',        // single gunshot
+  boom:'sounds/boom.mp4',        // shatter explosion
+  ricochet:'sounds/ricochet.mp4',// laser shot, played slowed down as a ricochet whine
+  retro:'sounds/retro.mp4',      // three 8-bit shots, used for the bonus badge
+  shot2:'sounds/shot2.mp4',      // a second gunshot, so the sheriff's shots vary
+  eagle:'sounds/eagle-shot.mp4', // heavy pistol shot, used for the robber
+  cock:'sounds/eagle-cock.mp4',  // hammer cocking when a robber draws
+  reload:'sounds/reload2.mp4',   // revolver reload
+  tic:'sounds/tic.mp4',tac:'sounds/tac.mp4',   // one tick and one tock from a clock, for the dynamite fuse
+  explosion:'sounds/explosion2.mp4',
 };
+// the music file is a 56.48 s loop cut on the beat; loop by exact length so encoder padding never leaves a gap
+const MUSIC_LOOP_SEC=56.478;
+const buffers={};
+let master=null,verb=null,musicBus=null,nb=null,filesLoaded=false;
+function audio(){
+  if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)();}catch(e){ac=null;}}
+  if(!ac)return;
+  if(ac.state==='suspended')ac.resume();
+  if(!master){
+    master=ac.createGain();master.gain.value=0.9;master.connect(ac.destination);
+    // a small wooden room: reverb from a generated impulse response
+    const len=Math.floor(ac.sampleRate*1.3),ir=ac.createBuffer(2,len,ac.sampleRate);
+    for(let c=0;c<2;c++){const d=ir.getChannelData(c);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.6);}
+    verb=ac.createConvolver();verb.buffer=ir;const vg=ac.createGain();vg.gain.value=0.45;verb.connect(vg).connect(master);
+    musicBus=ac.createGain();musicBus.gain.value=0.45;musicBus.connect(master);
+    const ms=ac.createGain();ms.gain.value=0.3;musicBus.connect(ms);ms.connect(verb);
+    nb=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  }
+  if(!filesLoaded){filesLoaded=true;
+    for(const [k,u] of Object.entries(SOUND_FILES))fetch(u).then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b)).then(buf=>{buffers[k]=buf;}).catch(()=>{});
+  }
+}
+function route(node,wet,bus){node.connect(bus||master);if(wet>0){const s=ac.createGain();s.gain.value=wet;node.connect(s);s.connect(verb);}}
+function osc({type='sine',f0,f1=f0,dur,vol,at=0,wet=0.15,attack=0.003,bus,vib=0}){
+  const t=at||ac.currentTime,o=ac.createOscillator(),g=ac.createGain();
+  o.type=type;o.frequency.setValueAtTime(f0,t);if(f1!==f0)o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t+dur);
+  if(vib){const l=ac.createOscillator(),lg=ac.createGain();l.frequency.value=5.2;lg.gain.setValueAtTime(0,t);lg.gain.linearRampToValueAtTime(f0*vib,t+Math.min(0.25,dur));l.connect(lg).connect(o.frequency);l.start(t);l.stop(t+dur+0.05);}
+  g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+attack);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  o.connect(g);route(g,wet,bus);o.start(t);o.stop(t+dur+0.05);
+}
+function nz({dur,vol,type='lowpass',f0=2000,f1=f0,q=1,at=0,wet=0.2,attack=0.002,bus}){
+  const t=at||ac.currentTime,s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();
+  s.buffer=nb;s.playbackRate.value=rand(0.9,1.1);f.type=type;f.Q.value=q;
+  f.frequency.setValueAtTime(f0,t);if(f1!==f0)f.frequency.exponentialRampToValueAtTime(Math.max(30,f1),t+dur);
+  g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+attack);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  s.connect(f).connect(g);route(g,wet,bus);s.start(t,rand(0,1));s.stop(t+dur+0.05);
+}
+// plucked string: a bright sawtooth whose filter closes quickly, like a twangy guitar
+function pluck(freq,at,vol=0.05,dur=0.5,bus){
+  const t=at||ac.currentTime,o=ac.createOscillator(),f=ac.createBiquadFilter(),g=ac.createGain();
+  o.type='sawtooth';o.frequency.value=freq;f.type='lowpass';f.Q.value=4;
+  f.frequency.setValueAtTime(freq*7,t);f.frequency.exponentialRampToValueAtTime(freq*1.4,t+0.18);
+  g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.004);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  o.connect(f).connect(g);route(g,0.2,bus);o.start(t);o.stop(t+dur+0.05);
+}
+const mtof=m=>440*Math.pow(2,(m-69)/12);
+const synth={
+  shot:()=>{nz({dur:0.04,vol:0.7,type:'highpass',f0:2500,wet:0.1});nz({dur:0.45,vol:0.55,f0:3200,f1:180,wet:0.55});osc({f0:150,f1:40,dur:0.25,vol:0.5,wet:0.1});},
+  enemy:()=>{nz({dur:0.5,vol:0.5,f0:1800,f1:140,wet:0.7});osc({f0:110,f1:35,dur:0.3,vol:0.45});
+    osc({f0:2900,f1:1100,dur:0.45,vol:0.05,at:ac.currentTime+0.08,wet:0.5});},
+  draw:()=>{nz({dur:0.02,vol:0.5,type:'bandpass',f0:3400,q:6,wet:0.1});nz({dur:0.03,vol:0.45,type:'bandpass',f0:2200,q:6,at:ac.currentTime+0.09,wet:0.1});},
+  creak:()=>{ // door hinge: a wobbling rasp through a narrow filter
+    const t=ac.currentTime,o=ac.createOscillator(),f=ac.createBiquadFilter(),g=ac.createGain();
+    const c=new Float32Array(16);for(let i=0;i<16;i++)c[i]=150+Math.random()*110;
+    o.type='sawtooth';o.frequency.setValueCurveAtTime(c,t,0.42);f.type='bandpass';f.frequency.value=1100;f.Q.value=5;
+    g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.06,t+0.05);g.gain.exponentialRampToValueAtTime(0.0001,t+0.45);
+    o.connect(f).connect(g);route(g,0.25);o.start(t);o.stop(t+0.5);},
+  coin:()=>{for(let k=0;k<3;k++){const b=rand(1900,2400),at=ac.currentTime+k*0.07;[1,2.76,5.4].forEach((p,i)=>osc({f0:b*p,dur:0.5/(i+1),vol:0.05/(i+1),at,wet:0.3}));}},
+  down:()=>{const at=ac.currentTime+0.15;nz({dur:0.35,vol:0.4,f0:500,f1:80,at,wet:0.3});osc({f0:90,f1:45,dur:0.3,vol:0.3,at});},
+  defuse:()=>{nz({dur:0.25,vol:0.1,type:'highpass',f0:5000});osc({type:'triangle',f0:900,f1:1400,dur:0.12,vol:0.05});},
+  tick:()=>nz({dur:0.12,vol:0.07,type:'highpass',f0:6000,wet:0}),
+  boom:()=>{nz({dur:1.6,vol:0.8,f0:1400,f1:50,wet:0.7});osc({f0:70,f1:25,dur:1.2,vol:0.6});},
+  clear:()=>{[57,61,64,69,73,76].forEach((m,i)=>pluck(mtof(m),ac.currentTime+i*0.09,0.07,0.9));},
+  badge:()=>{[69,73,76,81].forEach((m,i)=>pluck(mtof(m),ac.currentTime+i*0.07,0.06,0.5));osc({f0:mtof(88),dur:0.6,vol:0.04,at:ac.currentTime+0.3,vib:0.01});},
+  start:()=>{[45,52,57,52].forEach((m,i)=>pluck(mtof(m),ac.currentTime+i*0.12,0.08,0.5));},
+};
+// revolver handling, synthesized: no recording of these was provided
+synth.reload=()=>{ // swing the cylinder out, spin it (ratchet clicks), snap it shut
+  const t=ac.currentTime;
+  nz({dur:0.03,vol:0.35,type:'bandpass',f0:1600,q:5,at:t,wet:0.1});
+  for(let i=0;i<7;i++)nz({dur:0.012,vol:0.22*(1-i/9),type:'bandpass',f0:3000+i*80,q:8,at:t+0.08+i*0.045,wet:0.08});
+  nz({dur:0.04,vol:0.45,type:'bandpass',f0:1300,q:4,at:t+0.45,wet:0.15});
+  osc({f0:160,f1:90,dur:0.06,vol:0.12,at:t+0.45});
+};
+synth.miss=()=>{nz({dur:0.06,vol:0.3,f0:700,f1:200,wet:0.2});};   // a bullet thumping into a wooden door
+
+// play one provided recording; returns false when the file isn't loaded so the caller can fall back to synthesis
+function sample(name,{rate=1,vol=1,lp=0,wet=0.15,delay=0}={}){
+  const b=buffers[name];if(!b)return false;
+  const s=ac.createBufferSource(),g=ac.createGain();s.buffer=b;s.playbackRate.value=rate;g.gain.value=vol;
+  let node=s;if(lp){const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=lp;s.connect(f);node=f;}
+  node.connect(g);route(g,wet);s.start(ac.currentTime+delay);return true;
+}
+// what each game event sounds like: recordings layered with synthesis, pitch varied so no two shots match
+synth.plant=()=>{nz({dur:0.08,vol:0.3,f0:420,wet:0.15});nz({dur:0.7,vol:0.12,type:'highpass',f0:3500,attack:0.05,wet:0.1});};  // thunk + fuse lit
+const EVENTS={
+  shot:()=>{
+    if(!sample(Math.random()<0.5?'shot':'shot2',{rate:rand(0.93,1.07),vol:0.9,wet:0.35})&&!sample('shot',{rate:rand(0.93,1.07),vol:0.9,wet:0.35}))synth.shot();
+    osc({f0:140,f1:45,dur:0.2,vol:0.25,wet:0.05});                       // extra weight in the low end
+    if(S.shots>0&&S.shots%6===0)setTimeout(()=>play('reload'),380);       // six shots: reload the revolver
+  },
+  enemy:()=>{                                                             // the robber's shot: deeper, farther, then a whine
+    if(!sample('eagle',{rate:rand(0.95,1.03),vol:0.9,lp:3200,wet:0.5})&&!sample('shot',{rate:rand(0.72,0.8),vol:0.85,lp:2400,wet:0.6}))synth.enemy();
+    if(!sample('ricochet',{rate:0.6,vol:0.25,lp:3500,wet:0.5,delay:0.1}))osc({f0:2900,f1:1100,dur:0.45,vol:0.05,wet:0.5});
+  },
+  miss:()=>{synth.miss();sample('ricochet',{rate:rand(0.55,0.75),vol:0.3,lp:3000,wet:0.4,delay:0.03});},
+  boom:()=>{  // the main blast, the shattering debris just behind it, and a sub-bass thump
+    const a=sample('explosion',{vol:1,wet:0.45}),b=sample('boom',{vol:0.55,wet:0.4,delay:0.03});
+    if(!a&&!b)synth.boom();osc({f0:60,f1:25,dur:1.2,vol:0.5});
+  },
+  tick:o=>{if(!sample(o&&o.tac?'tac':'tic',{vol:o?o.vol:1,rate:o?o.rate:1,wet:0.1}))synth.tick();},
+  plant:()=>synth.plant(),
+  draw:()=>{if(!sample('cock',{vol:0.8,wet:0.15}))synth.draw();},
+  reload:()=>{if(!sample('reload',{vol:0.75,wet:0.15}))synth.reload();},
+  badge:()=>{if(!sample('retro',{vol:0.5}))synth.badge();else synth.badge();},
+  clear:()=>{                                                             // three shots fired into the air, then a strum
+    [0,0.28,0.56].forEach((d,i)=>{if(!sample('shot',{rate:[1.05,0.98,1.1][i],vol:0.6,wet:0.6,delay:d}))setTimeout(()=>synth.shot(),d*1000);});
+    setTimeout(()=>synth.clear(),900);
+  },
+  start:()=>{synth.reload();setTimeout(()=>synth.start(),600);},          // load up before the doors open
+};
+function play(k,arg){
+  if(!ac||muted||!master)return;
+  if(EVENTS[k])EVENTS[k](arg);else if(synth[k])synth[k](arg);
+}
+const sfx={};for(const k of [...Object.keys(synth),...Object.keys(EVENTS)])sfx[k]=a=>play(k,a);
+
+/* ---------- background music: an original frontier tune ----------
+   Galloping bass and hoof clops, guitar strums on the off-beats, and a whistled melody.
+   8 bars in A minor, eighth-note steps. */
+let musicOn=true;try{musicOn=localStorage.getItem('fb-music')!=='0';}catch(e){}
+const musicBtn=document.getElementById('musicBtn');
+function syncMusic(){musicBtn.textContent=musicOn?'음악 켜짐':'음악 꺼짐';musicBtn.setAttribute('aria-pressed',String(!musicOn));}
+syncMusic();
+function toggleMusic(){musicOn=!musicOn;syncMusic();try{localStorage.setItem('fb-music',musicOn?'1':'0');}catch(e){}}
+musicBtn.addEventListener('click',()=>{audio();toggleMusic();musicBtn.blur();});
+const CHORDS={Am:[45,[57,60,64]],G:[43,[55,59,62]],F:[41,[53,57,60]],E:[40,[52,56,59]],Dm:[38,[50,53,57]]};
+const PROG=['Am','Am','Dm','Am','F','G','E','Am'];
+const MELODY=[ // [step, midi note, length in steps] per bar
+  [[0,76,3],[3,74,1],[4,72,1],[5,74,3]],
+  [[0,76,4],[4,81,4]],
+  [[0,77,3],[3,74,1],[4,72,2],[6,69,2]],
+  [[0,72,6],[6,74,1],[7,76,1]],
+  [[0,77,3],[3,76,1],[4,74,2],[6,72,2]],
+  [[0,74,3],[3,79,1],[4,71,4]],
+  [[0,71,2],[2,68,2],[4,71,2],[6,76,2]],
+  [[0,81,4],[4,69,4]],
+];
+const STEP=60/116/2;
+let mNext=0,mStep=0,musicSrc=null,musicPos=0;
+function musicTick(){
+  const playing=ac&&master&&!muted&&musicOn&&!S.paused&&!document.hidden&&S.mode!=='over';
+  if(buffers.music){ // a provided recording loops instead of the synthesized tune
+    if(playing&&!musicSrc){
+      const t=ac.currentTime,g=ac.createGain();
+      musicSrc=ac.createBufferSource();musicSrc.buffer=buffers.music;musicSrc.loop=true;
+      musicSrc.loopStart=0;musicSrc.loopEnd=Math.min(MUSIC_LOOP_SEC,buffers.music.duration);
+      g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.7,t+1.5);   // fade in
+      musicSrc.connect(g).connect(musicBus);musicSrc.start(t,musicPos%musicSrc.loopEnd);
+      musicSrc._g=g;musicSrc._t0=t-musicPos;
+    }
+    if(!playing&&musicSrc){
+      // remember where we were so a pause picks the tune back up instead of restarting it
+      musicPos=(ac.currentTime-musicSrc._t0)%musicSrc.loopEnd;
+      const s=musicSrc,t=ac.currentTime;s._g.gain.setTargetAtTime(0.0001,t,0.08);s.stop(t+0.4);musicSrc=null;
+    }
+    return;
+  }
+  if(!playing){mNext=0;return;}
+  if(mNext<ac.currentTime)mNext=ac.currentTime+0.06;
+  while(mNext<ac.currentTime+0.25){schedStep(mStep,mNext);mStep=(mStep+1)%(PROG.length*8);mNext+=STEP;}
+}
+function schedStep(step,t){
+  const bar=Math.floor(step/8),s=step%8,[root,triad]=CHORDS[PROG[bar]];
+  if(s===0||s===4)pluck(mtof(root),t,0.11,0.35,musicBus);
+  if(s===3||s===7)pluck(mtof(root+7),t,0.08,0.25,musicBus);
+  if(s===2||s===6)triad.forEach((m,i)=>pluck(mtof(m),t+i*0.012,0.022,0.3,musicBus));
+  if([0,2,3,4,6,7].includes(s))nz({dur:0.04,vol:s%4===0?0.06:0.035,type:'bandpass',f0:s%2?900:1300,q:3,at:t,wet:0.05,bus:musicBus});
+  for(const [st,m,len] of MELODY[bar])if(st===s)osc({f0:mtof(m),dur:len*STEP*0.95,vol:0.05,at:t,attack:0.04,wet:0.4,bus:musicBus,vib:0.008});
+}
+setInterval(musicTick,40);
 
 /* ---------- fullscreen ---------- */
 const appEl=document.querySelector('.app'),fsBtn=document.getElementById('fsBtn');
@@ -116,22 +293,44 @@ document.addEventListener('fullscreenchange',syncFs);document.addEventListener('
 
 /* ---------- state ---------- */
 let hi=0;try{hi=+localStorage.getItem('fb-hi')||0;}catch(e){}
-const S={mode:'title',t:0,score:0,lives:3,stage:1,view:0,viewF:0,time:STAGE_TIME,spawnT:1.2,cool:0,hitT:0,hitWhy:'',clearT:0,bonus:0,overT:0,paused:false,shots:0,hits:0,flash:0,shake:0};
+const S={mode:'title',t:0,score:0,lives:START_BADGES,nextBadge:BADGE_EVERY,stage:1,view:0,viewF:0,time:STAGE_TIME,spawnT:1.2,cool:0,hitT:0,hitWhy:'',clearT:0,bonus:0,overT:0,paused:false,shots:0,hits:0,flash:0,shake:0};
 let doors=[],pops=[],fx=[];
 const COATS=['#3b6ea5','#7a4b8c','#2f7d5b','#9c5a2e','#8a2f3c','#5a6b7d'];
 const HATS=['#6b4a2b','#8a6a43','#4a3a2a','#c2a46a','#3e2c20'];
 const SKINS=['#f0c8a0','#d9a77c','#b9825a','#8d5a3b','#f5d7b8'];
 const TIES=['#c2412f','#d8b25a','#2c4f7c','#efe6d2'];
+const VESTS=['#8a2f3c','#c9a46a','#4a5d3a','#6b4a7a','#2c4f7c','#7a5230'];
+const PANTS=['#4a3f35','#5a4a3a','#3a3a40','#6a5a48'];
+const HAIRS=['#2a1a10','#4a3020','#7a5230','#9a9088','#c8a060'];
+const DRESSES=['#7a3046','#3a5a7a','#5a6a3a','#8a5a2a','#6a4a7a'];
+const SHAWLS=['#d8c8a8','#9a3a2a','#3a4a5a','#c9a46a'];
+// a disguised robber always looks like a man in a suit, so the reveal doesn't change who's standing there
+function randLook(trick=false){
+  return {f:!trick&&Math.random()<0.3,coat:pick(COATS),vest:pick(VESTS),pants:pick(PANTS),hat:pick(HATS),skin:pick(SKINS),
+    hair:pick(HAIRS),tie:pick(TIES),bow:Math.random()<0.35,stache:Math.random()<0.45,beard:Math.random()<0.2,
+    dress:pick(DRESSES),shawl:pick(SHAWLS),ph:Math.random()*6};
+}
+const TITLE_LOOKS=[
+  {f:false,coat:'#3b6ea5',vest:'#c9a46a',pants:'#4a3f35',hat:'#8a6a43',skin:'#f0c8a0',hair:'#4a3020',tie:'#c2412f',bow:false,stache:true,beard:false,ph:0},
+  {f:false,coat:'#3a3530',vest:'#4a5d3a',pants:'#3a3a40',hat:'#141218',skin:'#d9a77c',hair:'#2a1a10',tie:'#c2412f',bow:false,stache:false,beard:false,ph:1},
+  {f:false,coat:'#2f7d5b',vest:'#8a2f3c',pants:'#5a4a3a',hat:'#6b4a2b',skin:'#b9825a',hair:'#2a1a10',tie:'#d8b25a',bow:true,stache:false,beard:true,ph:2},
+];
 function newDoors(){doors=Array.from({length:N},()=>({o:0,occ:null,dep:false,bomb:null,holes:[]}));}
 newDoors();
 const visibleIdx=i=>Math.abs(S.viewF-S.view)<0.02&&[0,1,2].some(s=>mod(S.view+s,N)===i);
 
 function newGame(){
-  Object.assign(S,{mode:'play',score:0,lives:3,stage:1,view:0,viewF:0,time:STAGE_TIME,spawnT:1.4,cool:0,hitT:0,clearT:0,bonus:0,shots:0,hits:0,paused:false,flash:0,shake:0});
+  Object.assign(S,{mode:'play',score:0,lives:START_BADGES,nextBadge:BADGE_EVERY,stage:1,view:0,viewF:0,time:STAGE_TIME,spawnT:1.4,cool:0,hitT:0,clearT:0,bonus:0,shots:0,hits:0,paused:false,flash:0,shake:0});
   newDoors();pops=[];fx=[];sfx.start();
   S.banner=2.2;
 }
-function addScore(v){S.score+=v;if(S.score>hi){hi=S.score;try{localStorage.setItem('fb-hi',String(hi));}catch(e){}}}
+function addScore(v){
+  S.score+=v;
+  while(S.score>=S.nextBadge){
+    S.nextBadge+=BADGE_EVERY;
+    if(S.lives<MAX_BADGES){S.lives++;S.badgeT=1.6;sfx.badge();}
+  }
+  if(S.score>hi){hi=S.score;try{localStorage.setItem('fb-hi',String(hi));}catch(e){}}}
 function pop(x,y,text,color='#f3e3c3'){pops.push({x,y,text,color,life:1.1});}
 
 function playerHit(why){
@@ -145,7 +344,7 @@ function spawn(){
   // dynamite: from stage 2, planted on a door out of view so you have to go and find it
   if(st>=2&&!doors.some(d=>d.bomb)&&Math.random()<0.14){
     const c=[...Array(N).keys()].filter(i=>!visibleIdx(i)&&!doors[i].occ&&doors[i].o<0.05);
-    if(c.length){doors[pick(c)].bomb={t:7,tick:7};return;}
+    if(c.length){doors[pick(c)].bomb={t:BOMB_FUSE,next:0.5,tac:false};sfx.plant();return;}
   }
   const free=[0,1,2].map(s=>mod(S.view+s,N)).filter(i=>!doors[i].occ&&!doors[i].bomb&&doors[i].o<0.05);
   if(!free.length)return;
@@ -155,7 +354,7 @@ function spawn(){
   const speed=Math.max(0.55,1-0.07*(st-1));
   doors[i].occ={kind,t:0,dead:false,leaving:false,paid:false,drawn:false,drawnT:0,revealed:false,flashT:0,
     drawAt:rand(0.55,1.1)*speed,fireIn:Math.max(0.3,0.55-0.03*(st-1)),
-    look:{coat:pick(COATS),hat:pick(HATS),skin:pick(SKINS),tie:pick(TIES),stache:Math.random()<0.4}};
+    look:randLook(kind==='trick')};
   sfx.creak();
 }
 
@@ -176,7 +375,7 @@ function shoot(s){
     addScore(pts);sfx.down();
     return;
   }
-  d.holes.push({x:rand(-34,34),y:rand(40,170),life:4});
+  d.holes.push({x:rand(-34,34),y:rand(40,170),life:4});sfx.miss();
 }
 
 function move(dir){
@@ -198,6 +397,7 @@ addEventListener('keydown',e=>{
   else if(k==='Digit3'||k==='KeyL'||k==='Numpad3')shoot(2);
   else if(k==='KeyP'||k==='Escape')S.paused=!S.paused;
   if(k==='KeyM')toggleMute();
+  if(k==='KeyB')toggleMusic();
   if(k==='KeyF'&&fsOK)toggleFs();
 });
 addEventListener('blur',()=>{if(S.mode==='play')S.paused=true;});
@@ -222,6 +422,7 @@ function update(dt){
   S.t+=dt;
   if(S.mode==='over'){S.overT-=dt;}
   if(S.mode!=='play'){updateFx(dt);return;}
+  S.badgeT=Math.max(0,(S.badgeT||0)-dt);
   S.cool=Math.max(0,S.cool-dt);S.flash=Math.max(0,S.flash-dt);S.shake=Math.max(0,S.shake-dt);S.banner=Math.max(0,(S.banner||0)-dt);
   // slide the hall toward the chosen door
   const dv=S.view-S.viewF;S.viewF+=Math.sign(dv)*Math.min(Math.abs(dv),dt*7);
@@ -248,9 +449,15 @@ function update(dt){
     d.o+=Math.sign(want-d.o)*Math.min(Math.abs(want-d.o),dt*6);
     for(const h of d.holes)h.life-=dt;d.holes=d.holes.filter(h=>h.life>0);
     if(d.bomb&&S.hitT<=0&&S.clearT<=0){
-      d.bomb.t-=dt;
-      if(Math.ceil(d.bomb.t)<d.bomb.tick){d.bomb.tick=Math.ceil(d.bomb.t);sfx.tick();}
-      if(d.bomb.t<=0){d.bomb=null;sfx.boom();fx.push({type:'boom',life:0.6});playerHit('다이너마이트가 터졌습니다');}
+      d.bomb.t-=dt;d.bomb.next-=dt;
+      if(d.bomb.next<=0&&d.bomb.t>0){
+        // tic... tac... closer and closer together, and a little higher, as the fuse burns down
+        const f=Math.max(0,d.bomb.t/BOMB_FUSE);
+        d.bomb.next=0.08+0.82*Math.pow(f,1.4);
+        d.bomb.tac=!d.bomb.tac;
+        sfx.tick({tac:d.bomb.tac,vol:visibleIdx(i)?1:0.55,rate:1+0.25*(1-f)});
+      }
+      if(d.bomb.t<=0){d.bomb=null;sfx.boom();fx.push({type:'boom',life:0.8});playerHit('다이너마이트가 터졌습니다');S.shake=1.2;}
     }
     if(!o)continue;
     if(o.leaving&&d.o<=0.01){d.occ=null;continue;}
@@ -319,57 +526,154 @@ function drawCounter(){
   rr(W/2-90,482,180,26,4);ctx.fillStyle='#c9a24a';ctx.fill();ctx.strokeStyle='#7a5a1e';ctx.stroke();
   txt('FRONTIER SAVINGS & LOAN',W/2,495,{size:11,color:'#3a2414',font:'west'});
 }
+/* ---------- people: shaded figures lit from the lamp on the upper left ---------- */
+function shade(hex,a){
+  const n=parseInt(hex.slice(1),16);let r=n>>16&255,g=n>>8&255,b=n&255;const f=a<0?0:255,p=Math.abs(a);
+  r=Math.round(r+(f-r)*p);g=Math.round(g+(f-g)*p);b=Math.round(b+(f-b)*p);return `rgb(${r},${g},${b})`;
+}
+function lit(x0,x1,col){const g=ctx.createLinearGradient(x0,0,x1,0);g.addColorStop(0,shade(col,0.22));g.addColorStop(0.5,col);g.addColorStop(1,shade(col,-0.45));return g;}
+function ell(x,y,rx,ry,fill){ctx.fillStyle=fill;ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);ctx.fill();}
+function holding(o){return o.kind==='cust'&&o.t>0.45&&!o.dead;}
+
 function drawPerson(o,cx,base){
   const L=o.look,isRob=o.kind==='rob',t=S.t;
   ctx.save();
-  let y=base;
-  if(o.dead){const k=Math.min(1,o.deadT*2.5);ctx.translate(cx,y+k*40);ctx.rotate(o.fall*k*0.9);ctx.globalAlpha=1-Math.max(0,o.deadT-0.4)*2;}
-  else ctx.translate(cx,y);
-  const coat=isRob&&!o.revealed?'#26242c':L.coat;
-  // body
-  rr(-32,-122,64,122,10);ctx.fillStyle=coat;ctx.fill();
-  ctx.fillStyle='#efe6d2';ctx.beginPath();ctx.moveTo(-11,-122);ctx.lineTo(11,-122);ctx.lineTo(0,-90);ctx.closePath();ctx.fill();
-  if(!isRob||o.revealed){ctx.fillStyle=L.tie;ctx.fillRect(-3,-118,6,22);}
-  // belt + holster
-  ctx.fillStyle='#2a1a10';ctx.fillRect(-32,-40,64,7);
-  if(isRob&&!o.drawn){ctx.fillStyle='#3b3b40';ctx.fillRect(22,-38,10,22);}
-  // arms
-  ctx.fillStyle=coat;
-  ctx.fillRect(-42,-114,11,72);
-  if(isRob&&o.drawn){
-    ctx.fillRect(28,-112,11,30);ctx.fillRect(18,-92,24,12);       // arm raised toward you
-    ctx.fillStyle='#3b3b40';ctx.fillRect(4,-100,22,12);            // revolver
-    ctx.fillStyle='#111';ctx.beginPath();ctx.arc(4,-94,5,0,Math.PI*2);ctx.fill();
-    if(o.fired){ctx.fillStyle='#fff3b0';ctx.beginPath();ctx.arc(2,-94,16,0,Math.PI*2);ctx.fill();}
-  }else ctx.fillRect(31,-114,11,72);
-  // hands + money bag
-  ctx.fillStyle=L.skin;ctx.fillRect(-42,-44,11,9);if(!(isRob&&o.drawn))ctx.fillRect(31,-44,11,9);
-  if(o.kind==='cust'&&o.t>0.45&&!o.dead){
-    const lift=Math.min(1,(o.t-0.45)*4)*26,by=-50-lift;
-    ctx.fillStyle='#c9a46a';ctx.beginPath();ctx.ellipse(0,by,17,15,0,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#8a6a3a';ctx.fillRect(-7,by-19,14,6);
-    txt('$',0,by+1,{size:16,color:'#5a3a14',font:'west'});
-  }
-  // head
-  ctx.fillStyle=L.skin;ctx.beginPath();ctx.arc(0,-140,18,0,Math.PI*2);ctx.fill();
-  const shifty=o.kind==='trick'?Math.sin(t*9)*2.5:0;      // the tell: eyes that keep darting
-  ctx.fillStyle='#1b120c';ctx.fillRect(-8+shifty,-145,4,4);ctx.fillRect(4+shifty,-145,4,4);
-  if(isRob){
-    ctx.fillStyle='#b8322c';ctx.fillRect(-18,-138,36,9);
-    ctx.beginPath();ctx.moveTo(-18,-131);ctx.lineTo(18,-131);ctx.lineTo(0,-114);ctx.closePath();ctx.fill();
-    ctx.fillStyle='#e8d8c0';for(let k=-12;k<=12;k+=8)ctx.fillRect(k,-134,2,2);
-    ctx.fillStyle='#1b120c';ctx.fillRect(-9,-149,6,2);ctx.fillRect(3,-149,6,2);   // scowl
-  }else{
-    if(L.stache){ctx.fillStyle='#4a3020';ctx.fillRect(-8,-133,16,3);}
-    ctx.strokeStyle='#5a2a1a';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(0,-134,5,0.2,Math.PI-0.2);ctx.stroke();
-  }
-  // hat
-  const hat=isRob?'#141218':L.hat;
-  ctx.fillStyle=hat;ctx.beginPath();ctx.ellipse(0,-155,32,6,0,0,Math.PI*2);ctx.fill();
-  rr(-17,-180,34,26,6);ctx.fill();
-  ctx.fillStyle=isRob?'#5a1a14':'#2a1a10';ctx.fillRect(-17,-160,34,4);
-  if(o.flashT>0){ctx.globalAlpha=o.flashT*4;ctx.fillStyle='#fff';ctx.fillRect(-45,-185,90,190);}
+  if(o.dead){const k=Math.min(1,o.deadT*2.2);ctx.translate(cx+o.fall*k*10,base+k*30);ctx.rotate(o.fall*k*1.1);ctx.globalAlpha=Math.max(0,1-Math.max(0,o.deadT-0.35)*2.5);}
+  else ctx.translate(cx,base);
+  ctx.scale(0.95,0.95*(1+0.012*Math.sin(t*2.2+(L.ph||0))));   // breathing
+  ell(0,-2,34,6,'rgba(0,0,0,.45)');                           // floor shadow
+  if(L.f&&!isRob)drawWoman(o,L);else drawMan(o,L,isRob);
+  drawHead(o,L,t,isRob&&true);
+  if(o.flashT>0){ctx.globalAlpha=Math.min(1,o.flashT*4);ctx.fillStyle='#fff';ctx.fillRect(-45,-225,90,225);}
   ctx.restore();
+}
+function drawMan(o,L,isRob){
+  const coat=isRob&&!o.revealed?'#2b2622':L.coat,hem=isRob?-20:-62,flare=isRob?37:30;
+  // trousers + boots
+  ctx.fillStyle=lit(-20,20,L.pants);ctx.fillRect(-18,-76,15,66);ctx.fillRect(3,-76,15,66);
+  ctx.fillStyle='#24170e';rr(-21,-14,18,13,4);ctx.fill();rr(3,-14,18,13,4);ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,.12)';ctx.fillRect(-18,-12,8,2);ctx.fillRect(6,-12,8,2);
+  // coat (a long duster on robbers)
+  ctx.beginPath();ctx.moveTo(-14,-160);ctx.lineTo(-31,-152);ctx.quadraticCurveTo(-36,-110,-flare,hem);
+  ctx.lineTo(flare,hem);ctx.quadraticCurveTo(36,-110,31,-152);ctx.lineTo(14,-160);ctx.closePath();
+  ctx.fillStyle=lit(-34,34,coat);ctx.fill();
+  ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.moveTo(-2,-112);ctx.lineTo(2,-112);ctx.lineTo(isRob?7:3,hem);ctx.lineTo(isRob?-7:-3,hem);ctx.closePath();ctx.fill();
+  // vest or dark shirt
+  if(!isRob){
+    ctx.fillStyle=lit(-14,14,L.vest);ctx.beginPath();ctx.moveTo(-13,-150);ctx.lineTo(13,-150);ctx.lineTo(14,-96);ctx.lineTo(0,-90);ctx.lineTo(-14,-96);ctx.closePath();ctx.fill();
+    for(let k=0;k<4;k++)ell(0,-140+k*12,1.6,1.6,'#d8b25a');
+    ctx.strokeStyle='#d8b25a';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(-10,-112);ctx.quadraticCurveTo(-4,-104,2,-112);ctx.stroke();  // watch chain
+  }else{ctx.fillStyle='#3a3530';ctx.fillRect(-12,-150,24,58);}
+  // collar + tie
+  ctx.fillStyle=isRob?'#5a5048':'#efe6d2';ctx.beginPath();ctx.moveTo(-10,-160);ctx.lineTo(10,-160);ctx.lineTo(0,-138);ctx.closePath();ctx.fill();
+  if(!isRob){
+    ctx.fillStyle=L.tie;ctx.beginPath();
+    if(L.bow){ctx.moveTo(0,-154);ctx.lineTo(-8,-158);ctx.lineTo(-8,-150);ctx.closePath();ctx.moveTo(0,-154);ctx.lineTo(8,-158);ctx.lineTo(8,-150);ctx.closePath();}
+    else{ctx.moveTo(-3,-156);ctx.lineTo(3,-156);ctx.lineTo(4,-132);ctx.lineTo(0,-126);ctx.lineTo(-4,-132);ctx.closePath();}
+    ctx.fill();
+  }
+  // lapels
+  ctx.fillStyle=shade(coat.startsWith('#')?coat:'#2b2622',-0.3);
+  ctx.beginPath();ctx.moveTo(-12,-160);ctx.lineTo(-22,-152);ctx.lineTo(-13,-112);ctx.lineTo(-8,-132);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(12,-160);ctx.lineTo(22,-152);ctx.lineTo(13,-112);ctx.lineTo(8,-132);ctx.closePath();ctx.fill();
+  // gun belt with cartridge loops, holster on the right hip
+  if(isRob){
+    ctx.fillStyle='#3a2616';ctx.fillRect(-30,-92,60,8);ctx.fillStyle='#c9a24a';for(let k=-24;k<=20;k+=6)ctx.fillRect(k,-91,3,6);
+    ctx.fillStyle='#bfa36a';ctx.fillRect(-4,-93,8,10);
+    if(!o.drawn){ctx.fillStyle='#4a2e18';rr(24,-90,12,30,3);ctx.fill();ctx.fillStyle='#5a5a62';ctx.fillRect(27,-99,7,10);}
+  }
+  // arms and hands
+  const coatFill=coat.startsWith('#')?coat:'#2b2622';
+  const arm=x=>{ctx.fillStyle=lit(x-6,x+6,coatFill);rr(x-6,-152,12,68,6);ctx.fill();};
+  arm(-35);
+  if(isRob&&o.drawn)drawGunArm(o,coatFill,L);else arm(35);
+  if(!holding(o)){ell(-35,-82,6,7,L.skin);if(!(isRob&&o.drawn))ell(isRob?30:35,isRob?-92:-82,6,7,L.skin);}
+  if(holding(o))drawBag(o);
+}
+function drawWoman(o,L){
+  // skirt with folds
+  ctx.fillStyle=lit(-36,36,L.dress);ctx.beginPath();ctx.moveTo(-15,-100);ctx.quadraticCurveTo(-30,-60,-38,-4);ctx.quadraticCurveTo(0,4,38,-4);ctx.quadraticCurveTo(30,-60,15,-100);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='rgba(0,0,0,.18)';ctx.lineWidth=2;
+  [-18,-6,6,18].forEach(x=>{ctx.beginPath();ctx.moveTo(x*0.4,-96);ctx.quadraticCurveTo(x*0.8,-50,x,-4);ctx.stroke();});
+  // bodice, lace collar, brooch
+  ctx.fillStyle=lit(-18,18,L.dress);ctx.beginPath();ctx.moveTo(-14,-160);ctx.lineTo(-18,-152);ctx.lineTo(-15,-100);ctx.lineTo(15,-100);ctx.lineTo(18,-152);ctx.lineTo(14,-160);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#f1e8d6';ctx.beginPath();ctx.moveTo(-9,-163);ctx.lineTo(9,-163);ctx.lineTo(7,-152);ctx.lineTo(-7,-152);ctx.closePath();ctx.fill();
+  ell(0,-150,2.5,2.5,'#d8b25a');
+  // shawl over the shoulders
+  ctx.fillStyle=lit(-30,30,L.shawl);
+  ctx.beginPath();ctx.moveTo(-14,-160);ctx.quadraticCurveTo(-32,-150,-28,-118);ctx.lineTo(-12,-126);ctx.lineTo(-8,-150);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(14,-160);ctx.quadraticCurveTo(32,-150,28,-118);ctx.lineTo(12,-126);ctx.lineTo(8,-150);ctx.closePath();ctx.fill();
+  // sleeves + hands
+  ctx.fillStyle=lit(-38,-26,L.dress);rr(-34,-146,10,62,5);ctx.fill();
+  ctx.fillStyle=lit(24,36,L.dress);rr(24,-146,10,62,5);ctx.fill();
+  if(holding(o))drawBag(o);else{ell(-29,-82,5,6,L.skin);ell(29,-82,5,6,L.skin);}
+}
+function drawHead(o,L,t,isRob){
+  const fem=L.f&&!isRob;
+  if(fem){ell(0,-180,17,19,L.hair);ell(13,-190,7,7,L.hair);}                // hair and bun behind the face
+  ctx.fillStyle=shade(L.skin,-0.2);ctx.fillRect(-6,-168,12,10);            // neck
+  const g=ctx.createRadialGradient(-6,-184,3,0,-178,20);g.addColorStop(0,shade(L.skin,0.15));g.addColorStop(1,shade(L.skin,-0.25));
+  ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(0,-178,fem?13.5:14.5,fem?16:17,0,0,Math.PI*2);ctx.fill();
+  ell(-14.5,-177,3,5,shade(L.skin,-0.15));ell(14.5,-177,3,5,shade(L.skin,-0.3));
+  if(!fem){ctx.fillStyle=L.hair;ctx.fillRect(-15,-191,5,10);ctx.fillRect(10,-191,5,10);}
+  // eyes: blink now and then; a disguised robber's eyes keep darting (the tell)
+  const blink=((t+(L.ph||0))%3.4)<0.12,shifty=o.kind==='trick'?Math.sin(t*9)*1.8:0;
+  if(blink||o.dead){ctx.strokeStyle='#2a1a10';ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(-9,-181);ctx.lineTo(-3,-181);ctx.moveTo(3,-181);ctx.lineTo(9,-181);ctx.stroke();}
+  else{ell(-6,-181,3.4,2.2,'#f4ede0');ell(6,-181,3.4,2.2,'#f4ede0');ell(-6+shifty,-181,1.6,1.8,'#2a1a10');ell(6+shifty,-181,1.6,1.8,'#2a1a10');}
+  ctx.strokeStyle=shade(L.hair,-0.2);ctx.lineWidth=fem?1.3:2;ctx.beginPath();
+  if(isRob){ctx.moveTo(-10,-188);ctx.lineTo(-3,-185);ctx.moveTo(10,-188);ctx.lineTo(3,-185);}
+  else{ctx.moveTo(-9,-186);ctx.lineTo(-3,-186.5);ctx.moveTo(9,-186);ctx.lineTo(3,-186.5);}
+  ctx.stroke();
+  ctx.fillStyle=shade(L.skin,-0.28);ctx.beginPath();ctx.moveTo(0,-180);ctx.lineTo(-3,-171);ctx.lineTo(2,-171);ctx.closePath();ctx.fill();
+  if(isRob){
+    // bandana: folded cloth with a printed pattern
+    const g2=ctx.createLinearGradient(0,-176,0,-154);g2.addColorStop(0,'#c0392b');g2.addColorStop(1,'#7a1f17');
+    ctx.fillStyle=g2;ctx.beginPath();ctx.moveTo(-15,-176);ctx.quadraticCurveTo(0,-179,15,-176);ctx.lineTo(13,-164);ctx.lineTo(0,-152);ctx.lineTo(-13,-164);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='rgba(0,0,0,.3)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(-8,-172);ctx.lineTo(-2,-158);ctx.moveTo(8,-172);ctx.lineTo(2,-158);ctx.stroke();
+    ctx.fillStyle='rgba(255,235,210,.7)';[[-8,-170],[0,-167],[8,-170],[-4,-161],[4,-161]].forEach(([x,y])=>{ctx.beginPath();ctx.arc(x,y,1.3,0,7);ctx.fill();});
+  }else if(fem){
+    ell(0,-165,3.2,1.6,'#b5524a');
+  }else{
+    if(L.beard){ctx.fillStyle=L.hair;ctx.beginPath();ctx.moveTo(-13,-176);ctx.quadraticCurveTo(-12,-158,0,-157);ctx.quadraticCurveTo(12,-158,13,-176);ctx.lineTo(9,-170);ctx.quadraticCurveTo(0,-164,-9,-170);ctx.closePath();ctx.fill();}
+    if(L.stache){ctx.fillStyle=L.hair;ctx.beginPath();ctx.moveTo(0,-170);ctx.quadraticCurveTo(-6,-171,-10,-165);ctx.quadraticCurveTo(-5,-167,0,-167);ctx.quadraticCurveTo(5,-167,10,-165);ctx.quadraticCurveTo(6,-171,0,-170);ctx.fill();}
+    ctx.strokeStyle='#6a2a1a';ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(-4,-164);ctx.quadraticCurveTo(0,-162,4,-164);ctx.stroke();
+  }
+  if(fem){
+    // small bonnet with a ribbon and flower
+    ctx.fillStyle=lit(-22,22,L.shawl);ctx.beginPath();ctx.ellipse(0,-195,22,5,0,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.moveTo(-13,-195);ctx.quadraticCurveTo(-12,-210,0,-210);ctx.quadraticCurveTo(12,-210,13,-195);ctx.closePath();ctx.fill();
+    ctx.fillStyle=L.dress;ctx.fillRect(-13,-200,26,4);ell(10,-201,4,4,'#e8a0a8');
+  }else{
+    const hat=isRob?'#1c1917':L.hat;
+    ell(0,-188,15,5,'rgba(0,0,0,.28)');                                     // brim shadow on the face
+    ctx.fillStyle=lit(-16,16,hat);ctx.beginPath();ctx.moveTo(-15,-193);ctx.quadraticCurveTo(-16,-212,-8,-214);ctx.quadraticCurveTo(0,-209,8,-214);ctx.quadraticCurveTo(16,-212,15,-193);ctx.closePath();ctx.fill();
+    ctx.fillStyle=isRob?'#5a1a14':shade(hat,-0.45);ctx.fillRect(-15,-199,30,4);
+    ctx.fillStyle=lit(-32,32,shade(hat,0.05));ctx.beginPath();ctx.moveTo(-32,-198);ctx.quadraticCurveTo(-26,-192,0,-192);ctx.quadraticCurveTo(26,-192,32,-198);
+    ctx.quadraticCurveTo(28,-187,0,-187);ctx.quadraticCurveTo(-28,-187,-32,-198);ctx.closePath();ctx.fill();
+  }
+}
+// the drawn revolver, seen from the front: you are looking down the barrel
+function drawGunArm(o,coat,L){
+  ctx.fillStyle=lit(10,40,coat);
+  ctx.beginPath();ctx.moveTo(26,-152);ctx.quadraticCurveTo(40,-140,30,-122);ctx.lineTo(14,-118);ctx.quadraticCurveTo(18,-136,22,-150);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.ellipse(18,-121,12,10,0,0,Math.PI*2);ctx.fill();
+  ell(14,-112,8,9,L.skin);
+  ctx.fillStyle='#4a4a52';rr(4,-142,20,28,4);ctx.fill();
+  ell(14,-130,10,10,'#6b6b75');
+  ctx.fillStyle='#2a2a30';for(let k=0;k<6;k++){const a=k*Math.PI/3;ctx.beginPath();ctx.arc(14+Math.cos(a)*6,-130+Math.sin(a)*6,1.8,0,Math.PI*2);ctx.fill();}
+  ell(14,-140,5.5,5.5,'#55555e');ell(14,-140,3.2,3.2,'#050505');
+  ctx.fillStyle='rgba(255,255,255,.25)';ctx.fillRect(6,-141,3,10);
+  if(o.fired){const g=ctx.createRadialGradient(14,-140,0,14,-140,34);g.addColorStop(0,'rgba(255,255,230,1)');g.addColorStop(0.4,'rgba(255,200,90,.9)');g.addColorStop(1,'rgba(255,120,40,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(14,-140,34,0,Math.PI*2);ctx.fill();}
+}
+// a canvas money sack held up in both hands
+function drawBag(o){
+  const lift=Math.min(1,(o.t-0.45)*4)*30,by=-96-lift;
+  const g=ctx.createRadialGradient(-5,by-5,2,0,by,20);g.addColorStop(0,'#e2c48c');g.addColorStop(1,'#9a7646');
+  ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(-8,by-14);ctx.quadraticCurveTo(-22,by-4,-17,by+10);ctx.quadraticCurveTo(0,by+20,17,by+10);ctx.quadraticCurveTo(22,by-4,8,by-14);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#6a4a22';ctx.fillRect(-9,by-17,18,4);
+  ctx.fillStyle='#9a7646';ctx.beginPath();ctx.moveTo(-6,by-17);ctx.lineTo(-9,by-24);ctx.lineTo(9,by-24);ctx.lineTo(6,by-17);ctx.closePath();ctx.fill();
+  txt('$',0,by+3,{size:15,color:'#5a3a14',font:'west'});
+  ell(-14,by+6,6,7,o.look.skin);ell(14,by+6,6,7,o.look.skin);
 }
 function drawDoor(idx,cx){
   const i=mod(idx,N),d=doors[i],L=cx-DOOR_W/2,T=DOOR_T;
@@ -409,7 +713,7 @@ function drawDoor(idx,cx){
 }
 function drawLedger(){
   // the teller's ledger: one stamp per door, gold when that door has made a deposit
-  const sw=40,gap=6,x0=(W-(N*sw+(N-1)*gap))/2,y=40;
+  const sw=32,gap=5,x0=(W-(N*sw+(N-1)*gap))/2,y=40;
   for(let i=0;i<N;i++){
     const d=doors[i],x=x0+i*(sw+gap);
     const inView=[0,1,2].some(s=>mod(S.view+s,N)===i);
@@ -431,7 +735,19 @@ function drawHud(){
   txt('HIGH',W/2,14,{size:10,color:'#b39672',font:'west'});
   txt(String(hi).padStart(6,'0'),W/2,29,{size:16,font:'num'});
   txt('DAY '+S.stage,W-14,14,{size:10,color:'#b39672',align:'right',font:'west'});
-  for(let k=0;k<Math.max(0,S.lives);k++)star(W-22-k*20,29,8,'#d8b25a');
+  // badges: newest one pulses when just earned
+  for(let k=0;k<Math.max(0,S.lives);k++){
+    const pulse=S.badgeT>0&&k===S.lives-1?1+0.4*Math.abs(Math.sin(S.t*10)):1;
+    star(W-22-k*18,29,7.5*pulse,'#d8b25a');
+  }
+}
+function drawBadgeNotice(){
+  if(!(S.badgeT>0&&S.mode==='play'))return;
+  ctx.globalAlpha=Math.min(1,S.badgeT*2);
+  rr(W/2-90,100,180,30,6);ctx.fillStyle='rgba(20,12,7,.85)';ctx.fill();
+  star(W/2-62,115,8,'#d8b25a');
+  txt('보너스 배지 +1',W/2+10,116,{size:16,color:'#ffd36b'});
+  ctx.globalAlpha=1;
 }
 function drawTitle(){
   ctx.fillStyle='rgba(20,12,7,.78)';ctx.fillRect(0,0,W,H);
@@ -445,12 +761,13 @@ function drawTitle(){
   ];
   rows.forEach(([o,name,desc],k)=>{
     const y=228+k*86;
-    Object.assign(o,{look:{coat:COATS[k],hat:HATS[k],skin:SKINS[k],tie:TIES[k],stache:k===0},dead:false,flashT:0});
+    Object.assign(o,{look:TITLE_LOOKS[k],dead:false,flashT:0});
     ctx.save();ctx.translate(70,y);ctx.scale(0.42,0.42);drawPerson(o,0,0);ctx.restore();
     txt(name,120,y-46,{size:18,align:'left',color:'#ffd36b'});
     txt(desc,120,y-22,{size:14,align:'left',color:'#e8d8b8'});
   });
-  txt('10개 문 모두에서 입금을 받으면 하루 끝 · 둘째 날부터 다이너마이트 주의',W/2,428,{size:13,color:'#b39672'});
+  txt('12개 창구 모두에서 입금을 받으면 하루 끝 · 둘째 날부터 다이너마이트 주의',W/2,420,{size:13,color:'#b39672'});
+  txt('보안관 배지 5개로 시작 · 4,000점마다 보너스 배지 (최대 9개)',W/2,440,{size:13,color:'#b39672'});
   if(Math.floor(S.t*2)%2)txt('PRESS ENTER',W/2,462,{size:18,color:'#ffd36b',font:'west'});
   txt('또는 화면을 눌러 시작',W/2,490,{size:15});
 }
@@ -483,7 +800,7 @@ function draw(){
   for(const p of pops){ctx.globalAlpha=Math.min(1,p.life*2);txt(p.text,p.x,p.y,{size:18,color:p.color});}
   ctx.globalAlpha=1;
   ctx.setTransform(scale,0,0,scale,0,0);
-  drawHud();drawLedger();
+  drawHud();drawLedger();drawBadgeNotice();
   if(S.flash>0){ctx.fillStyle=`rgba(194,65,47,${S.flash})`;ctx.fillRect(0,84,W,H-84);}
   if(S.mode==='title'){drawTitle();return;}
   if(S.mode==='play'){
@@ -508,5 +825,5 @@ function frame(now){
 requestAnimationFrame(frame);
 })();
 </script>
-
-</body></html>
+</body>
+</html>
