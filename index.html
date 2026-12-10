@@ -440,6 +440,7 @@ function update(dt){
       S.rest.count-=dt;
       if(S.rest.count<=0){
         if(S.rest.kind==='clear'){S.stage++;S.time=STAGE_TIME;newDoors();S.banner=2.2;sfx.start();}
+        else if(S.rest.why==='강도에게 당했습니다'||S.rest.why==='다이너마이트가 터졌습니다')S.time=STAGE_TIME;   // a fresh clock after a robber or a blast
         else if(S.time<=0)S.time=35;
         S.spawnT=1.2;S.rest=null;
       }
@@ -555,7 +556,12 @@ function holding(o){return o.kind==='cust'&&o.t>0.45&&!o.dead;}
 function drawPerson(o,cx,base){
   const L=o.look,isRob=o.kind==='rob',t=S.t;
   ctx.save();
-  if(o.dead){const k=Math.min(1,o.deadT*2.2);ctx.translate(cx+o.fall*k*10,base+k*30);ctx.rotate(o.fall*k*1.1);ctx.globalAlpha=Math.max(0,1-Math.max(0,o.deadT-0.35)*2.5);}
+  if(o.dead){
+    // knocked backward: a quick jolt, then the body tips away from us, pivoting at the boots,
+    // so it foreshortens toward the floor instead of toppling sideways
+    const k=Math.min(1,o.deadT*2.2),e=k*k,jolt=Math.sin(Math.min(1,o.deadT*9)*Math.PI)*4;
+    ctx.translate(cx,base-jolt);ctx.scale(1-0.1*e,Math.max(0.12,Math.cos(e*1.4)));
+    ctx.globalAlpha=Math.max(0,1-Math.max(0,o.deadT-0.4)*2.5);}
   else ctx.translate(cx,base);
   ctx.scale(0.95,0.95*(1+0.012*Math.sin(t*2.2+(L.ph||0))));   // breathing
   ell(0,-2,34,6,'rgba(0,0,0,.45)');                           // floor shadow
