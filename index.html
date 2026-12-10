@@ -69,7 +69,7 @@ const STAGE_TIME=70;
 const START_BADGES=5;     // sheriff badges (lives) at the start
 const BADGE_EVERY=4000;   // a bonus badge every 4,000 points
 const MAX_BADGES=9;
-const BOMB_FUSE=7;        // seconds from planting to the blast
+const BOMB_FUSE=10;       // seconds from planting to the blast
 const wrap=document.getElementById('wrap'),cv=document.getElementById('game'),ctx=cv.getContext('2d');
 let scale=1;
 function fit(){
@@ -113,7 +113,7 @@ const SOUND_FILES={              // AAC audio in MP4 containers, trimmed from th
 // the music file is a 56.48 s loop cut on the beat; loop by exact length so encoder padding never leaves a gap
 const MUSIC_LOOP_SEC=56.478;
 const buffers={};
-let master=null,verb=null,musicBus=null,nb=null,filesLoaded=false;
+let master=null,verb=null,musicBus=null,nb=null,gunBus=null,filesLoaded=false;
 function audio(){
   if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)();}catch(e){ac=null;}}
   if(!ac)return;
@@ -126,6 +126,13 @@ function audio(){
     verb=ac.createConvolver();verb.buffer=ir;const vg=ac.createGain();vg.gain.value=0.45;verb.connect(vg).connect(master);
     musicBus=ac.createGain();musicBus.gain.value=0.45;musicBus.connect(master);
     const ms=ac.createGain();ms.gain.value=0.3;musicBus.connect(ms);ms.connect(verb);
+    // gunfire bus: a hard compressor for punch, then the shot echoing off the street outside
+    // (two slapback reflections, darker and quieter each time) before it reaches the speakers
+    const comp=ac.createDynamicsCompressor();comp.threshold.value=-20;comp.knee.value=4;comp.ratio.value=8;comp.attack.value=0.001;comp.release.value=0.12;
+    gunBus=ac.createGain();gunBus.gain.value=1;gunBus.connect(comp);comp.connect(master);
+    [[0.12,0.32,2600],[0.27,0.18,1500],[0.45,0.09,900]].forEach(([dt,gv,lp])=>{
+      const dl=ac.createDelay(1),lf=ac.createBiquadFilter(),eg=ac.createGain();dl.delayTime.value=dt;lf.type='lowpass';lf.frequency.value=lp;eg.gain.value=gv;
+      gunBus.connect(dl);dl.connect(lf).connect(eg);eg.connect(master);eg.connect(verb);});
     nb=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
   }
   if(!filesLoaded){filesLoaded=true;
@@ -187,22 +194,34 @@ synth.reload=()=>{ // swing the cylinder out, spin it (ratchet clicks), snap it 
 synth.miss=()=>{nz({dur:0.06,vol:0.3,f0:700,f1:200,wet:0.2});};   // a bullet thumping into a wooden door
 
 // play one provided recording; returns false when the file isn't loaded so the caller can fall back to synthesis
-function sample(name,{rate=1,vol=1,lp=0,wet=0.15,delay=0}={}){
+function sample(name,{rate=1,vol=1,lp=0,wet=0.15,delay=0,bus}={}){
   const b=buffers[name];if(!b)return false;
   const s=ac.createBufferSource(),g=ac.createGain();s.buffer=b;s.playbackRate.value=rate;g.gain.value=vol;
   let node=s;if(lp){const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=lp;s.connect(f);node=f;}
-  node.connect(g);route(g,wet);s.start(ac.currentTime+delay);return true;
+  node.connect(g);route(g,wet,bus);s.start(ac.currentTime+delay);return true;
+}
+// one revolver shot built in layers, all through the gunfire bus:
+// hammer click → a sharp supersonic crack → the recorded shot → a chest-thumping low punch → a rumbling tail
+function gunfire({vol=1,name,rate,lp=0,dark=false}={}){
+  const t=ac.currentTime,B=gunBus;
+  nz({dur:0.012,vol:0.25*vol,type:'bandpass',f0:3800,q:6,at:t,wet:0,bus:B});                  // hammer falls
+  const t1=t+0.012;
+  nz({dur:0.009,vol:1.0*vol,type:'highpass',f0:dark?2200:3000,at:t1,wet:0.1,attack:0.0005,bus:B}); // crack
+  const nm=name||(Math.random()<0.5?'shot':'shot2');
+  if(!sample(nm,{rate:rate||rand(0.94,1.06),vol:0.95*vol,lp,wet:0.3,delay:0.012,bus:B})&&!sample('shot',{rate:rand(0.94,1.06),vol:0.95*vol,wet:0.3,delay:0.012,bus:B}))synth.shot();
+  osc({f0:dark?120:150,f1:38,dur:0.22,vol:0.55*vol,at:t1,attack:0.001,wet:0,bus:B});          // punch
+  nz({dur:0.09,vol:0.6*vol,f0:900,f1:120,at:t1,attack:0.001,wet:0.1,bus:B});                  // muzzle blast body
+  nz({dur:1.1,vol:0.16*vol,f0:420,f1:60,at:t1+0.05,attack:0.04,wet:0.5,bus:B});               // rumble rolling away
 }
 // what each game event sounds like: recordings layered with synthesis, pitch varied so no two shots match
 synth.plant=()=>{nz({dur:0.08,vol:0.3,f0:420,wet:0.15});nz({dur:0.7,vol:0.12,type:'highpass',f0:3500,attack:0.05,wet:0.1});};  // thunk + fuse lit
 const EVENTS={
   shot:()=>{
-    if(!sample(Math.random()<0.5?'shot':'shot2',{rate:rand(0.93,1.07),vol:0.9,wet:0.35})&&!sample('shot',{rate:rand(0.93,1.07),vol:0.9,wet:0.35}))synth.shot();
-    osc({f0:140,f1:45,dur:0.2,vol:0.25,wet:0.05});                       // extra weight in the low end
+    gunfire({vol:1});
     if(S.shots>0&&S.shots%6===0)setTimeout(()=>play('reload'),380);       // six shots: reload the revolver
   },
   enemy:()=>{                                                             // the robber's shot: deeper, farther, then a whine
-    if(!sample('eagle',{rate:rand(0.95,1.03),vol:0.9,lp:3200,wet:0.5})&&!sample('shot',{rate:rand(0.72,0.8),vol:0.85,lp:2400,wet:0.6}))synth.enemy();
+    gunfire({vol:0.95,name:'eagle',rate:rand(0.92,1),lp:4200,dark:true});
     if(!sample('ricochet',{rate:0.6,vol:0.25,lp:3500,wet:0.5,delay:0.1}))osc({f0:2900,f1:1100,dur:0.45,vol:0.05,wet:0.5});
   },
   miss:()=>{synth.miss();sample('ricochet',{rate:rand(0.55,0.75),vol:0.3,lp:3000,wet:0.4,delay:0.03});},
@@ -216,7 +235,7 @@ const EVENTS={
   reload:()=>{if(!sample('reload',{vol:0.75,wet:0.15}))synth.reload();},
   badge:()=>{if(!sample('retro',{vol:0.5}))synth.badge();else synth.badge();},
   clear:()=>{                                                             // three shots fired into the air, then a strum
-    [0,0.28,0.56].forEach((d,i)=>{if(!sample('shot',{rate:[1.05,0.98,1.1][i],vol:0.6,wet:0.6,delay:d}))setTimeout(()=>synth.shot(),d*1000);});
+    [0,0.28,0.56].forEach((d,i)=>setTimeout(()=>gunfire({vol:0.65,rate:[1.05,0.98,1.1][i]}),d*1000));
     setTimeout(()=>synth.clear(),900);
   },
   start:()=>{synth.reload();setTimeout(()=>synth.start(),600);},          // load up before the doors open
