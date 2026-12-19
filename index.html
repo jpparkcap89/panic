@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="황야 은행 수비대">
 <meta name="theme-color" content="#160e09">
-<meta name="description" content="서부 시대 은행의 창구 12개를 지키며 손님과 강도를 순간적으로 가려 쏘는 슈팅 게임.">
+<meta name="description" content="서부 시대 JP's Frontier Savings &amp; Loan 은행의 창구 12개를 지키며 손님과 강도를 순간적으로 가려 쏘는 슈팅 게임.">
 <style>html,body{margin:0}body{font-size:14px}[hidden]{display:none!important}:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);box-sizing:border-box}</style>
 <title>황야 은행 수비대</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -123,9 +123,9 @@ html{touch-action:manipulation}
 
 <div class="modal" id="entryModal" hidden role="dialog" aria-modal="true" aria-labelledby="entryTitle">
   <form class="panel" id="entryForm" autocomplete="off">
-    <p class="eyebrow">FRONTIER SAVINGS &amp; LOAN</p>
+    <p class="eyebrow">JP&#39;S FRONTIER SAVINGS &amp; LOAN</p>
     <h2 id="entryTitle">RECORD</h2>
-    <div class="stat"><span>점수<b id="eScore">0</b></span><span>버틴 날<b id="eStage">1</b></span><span>명중률<b id="eAcc">0%</b></span></div>
+    <div class="stat"><span>지킨 돈<b id="eScore">0</b></span><span>버틴 날<b id="eStage">1</b></span><span>명중률<b id="eAcc">0%</b></span></div>
     <label for="eName">보안관 이름 (한글·영문·숫자 8자까지)</label>
     <input id="eName" name="name" maxlength="8" enterkeyhint="done" spellcheck="false" placeholder="예: 율포보안관">
     <p class="msg" id="eMsg" aria-live="polite"></p>
@@ -227,6 +227,7 @@ function audio(){
     nb=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
   }
   if(!filesLoaded){filesLoaded=true;
+    loadStingFiles();
     for(const [k,u] of Object.entries(SOUND_FILES))fetch(u).then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b)).then(buf=>{buffers[k]=buf;}).catch(()=>{});
   }
 }
@@ -327,7 +328,8 @@ const EVENTS={
   badge:()=>{if(!sample('retro',{vol:0.5}))synth.badge();else synth.badge();},
   clear:()=>{                                                             // three shots fired into the air, then a strum
     [0,0.28,0.56].forEach((d,i)=>setTimeout(()=>gunfire({vol:0.65,rate:[1.05,0.98,1.1][i]}),d*1000));
-    setTimeout(()=>synth.clear(),900);
+    stingUntil=ac.currentTime+1.2;                                        // hush the tune for the shots
+    setTimeout(()=>{if(!sting('clear'))synth.clear();},900);
   },
   start:()=>{synth.reload();setTimeout(()=>synth.start(),600);},          // load up before the doors open
 };
@@ -361,7 +363,7 @@ const MELODY=[ // [step, midi note, length in steps] per bar
 const STEP=60/116/2;
 let mNext=0,mStep=0,musicSrc=null,musicPos=0;
 function musicTick(){
-  const playing=ac&&master&&!muted&&musicOn&&!S.paused&&!document.hidden&&S.mode!=='over';
+  const playing=ac&&master&&!muted&&musicOn&&!S.paused&&!document.hidden&&S.mode!=='over'&&ac.currentTime>=stingUntil;
   if(buffers.music){ // a provided recording loops instead of the synthesized tune
     if(playing&&!musicSrc){
       const t=ac.currentTime,g=ac.createGain();
@@ -391,6 +393,87 @@ function schedStep(step,t){
   for(const [st,m,len] of MELODY[bar])if(st===s)osc({f0:mtof(m),dur:len*STEP*0.95,vol:0.05,at:t,attack:0.04,wet:0.4,bus:musicBus,vib:0.008});
 }
 setInterval(musicTick,40);
+
+/* ---------- stingers: a few seconds of music when a day ends or the sheriff gets hit ----------
+   The background tune pauses while one plays and picks up again afterwards.
+   Each time a different one is chosen, at a different tempo.
+   Recordings to add later go in STING_FILES, e.g. clear:['sounds/clear1.mp4','sounds/clear2.mp4'];
+   they join the mix and are played at a random speed. */
+const STING_FILES={clear:[],hit:[],over:[]};
+let stingUntil=0,lastSting='';
+function loadStingFiles(){
+  for(const [kind,list] of Object.entries(STING_FILES))list.forEach((u,i)=>
+    fetch(u).then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b)).then(buf=>{buffers[`sting_${kind}_${i}`]=buf;}).catch(()=>{}));
+}
+const musicNow=()=>musicSrc?(ac.currentTime-musicSrc._t0)%musicSrc.loopEnd:musicPos;
+// play a stretch of a recording at another speed; rate can glide (rateTo) for a tape-stop
+function tape(buf,{offset=0,rate=1,rateTo=0,dur=2.5,lp=0,lpTo=0,vol=0.8,delay=0}){
+  if(!buf)return 0;
+  const t=ac.currentTime+delay,s=ac.createBufferSource(),g=ac.createGain();
+  s.buffer=buf;s.playbackRate.setValueAtTime(rate,t);if(rateTo)s.playbackRate.exponentialRampToValueAtTime(rateTo,t+dur);
+  let node=s;
+  if(lp){const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.setValueAtTime(lp,t);if(lpTo)f.frequency.exponentialRampToValueAtTime(lpTo,t+dur);s.connect(f);node=f;}
+  g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.03);
+  g.gain.setValueAtTime(vol,t+Math.max(0.05,dur-0.4));g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  node.connect(g).connect(musicBus);s.start(t,Math.max(0,offset%Math.max(1,buf.duration-dur*rate)));s.stop(t+dur+0.05);
+  return delay+dur;
+}
+// a little frontier fanfare: galloping bass, strums, clops and a whistled tune, in A major
+const FANFARES=[
+  [[0,69,1],[1,73,1],[2,76,1],[3,81,3],[6,76,1],[7,81,5]],
+  [[0,76,1],[1,76,1],[2,76,1],[3,73,2],[5,76,1],[6,78,1],[7,81,5]],
+  [[0,69,1],[1,71,1],[2,73,1],[3,76,1],[4,78,1],[5,76,1],[6,73,1],[7,81,5]],
+  [[0,81,2],[2,76,1],[3,73,1],[4,76,2],[6,80,1],[7,81,5]],
+];
+function fanfare(bpm){
+  const st=60/bpm/2,t0=ac.currentTime+0.05,mel=pick(FANFARES),len=12;
+  for(let s=0;s<len;s++){
+    const t=t0+s*st,root=s%4<2?45:40;
+    if(s%2===0&&s<9)pluck(mtof(root),t,0.1,0.3,musicBus);
+    if(s%2===1&&s<9)[57,61,64].forEach((m,i)=>pluck(mtof(m),t+i*0.01,0.025,0.25,musicBus));
+    if(s<9)nz({dur:0.04,vol:0.05,type:'bandpass',f0:s%2?900:1300,q:3,at:t,wet:0.05,bus:musicBus});
+  }
+  for(const [s,m,l] of mel){osc({type:'triangle',f0:mtof(m),dur:l*st*0.95,vol:0.07,at:t0+s*st,attack:0.02,wet:0.35,bus:musicBus,vib:0.006});pluck(mtof(m),t0+s*st,0.04,0.4,musicBus);}
+  [45,57,61,64,69].forEach((m,i)=>pluck(mtof(m),t0+7*st+i*0.02,0.06,1.4,musicBus));   // final chord
+  return 0.05+len*st+0.6;
+}
+// the sad trombone: wah... wah... wah... waaah, falling a semitone each time
+function trombone(bpm,low){
+  const beat=60/bpm,t0=ac.currentTime+0.05,base=low?55:67,lens=[1,1,1,2.6];let t=t0;
+  lens.forEach((l,k)=>{
+    const d=l*beat,o=ac.createOscillator(),f=ac.createBiquadFilter(),g=ac.createGain();
+    o.type='sawtooth';o.frequency.value=mtof(base-k);
+    if(k===3){const lf=ac.createOscillator(),lg=ac.createGain();lf.frequency.value=5.5;lg.gain.value=mtof(base-k)*0.025;lf.connect(lg).connect(o.frequency);lf.start(t);lf.stop(t+d+0.05);}
+    f.type='lowpass';f.Q.value=7;f.frequency.setValueAtTime(350,t);f.frequency.exponentialRampToValueAtTime(1500,t+Math.min(0.18,d*0.4));f.frequency.exponentialRampToValueAtTime(500,t+d);
+    g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.09,t+0.04);g.gain.setValueAtTime(0.09,t+d*0.75);g.gain.exponentialRampToValueAtTime(0.0001,t+d);
+    o.connect(f).connect(g);route(g,0.25,musicBus);o.start(t);o.stop(t+d+0.05);t+=d*1.02;
+  });
+  return t-ac.currentTime+0.2;
+}
+function sting(kind){
+  if(!ac||muted||!master||!musicOn)return false;
+  const M=buffers.music,files=STING_FILES[kind].map((u,i)=>buffers[`sting_${kind}_${i}`]).filter(Boolean);
+  const opts=[];
+  if(kind==='clear'){
+    if(M)opts.push(['fast',()=>tape(M,{offset:rand(0,40),rate:pick([1.2,1.3,1.45,1.6]),dur:rand(2.6,3.4),vol:0.85})]);
+    opts.push(['fanfare',()=>fanfare(pick([130,160,190,220]))]);
+    opts.push(['fanfare2',()=>fanfare(pick([140,175,210]))]);
+  }else if(kind==='hit'){
+    if(M){const pos=musicNow();
+      opts.push(['stop',()=>tape(M,{offset:pos,rate:1,rateTo:pick([0.2,0.3]),dur:rand(1.2,1.7),lp:6000,lpTo:500,vol:0.8})]);    // record slowing to a halt
+      opts.push(['drag',()=>tape(M,{offset:pos,rate:pick([0.55,0.65,0.75]),dur:1.8,lp:1400,vol:0.75,delay:0.35})]);}
+    opts.push(['trombone',()=>trombone(pick([80,100,125]),false)]);
+  }else{ // game over: everything slower and lower
+    if(M)opts.push(['stopLong',()=>tape(M,{offset:musicNow(),rate:0.9,rateTo:0.15,dur:2.6,lp:4000,lpTo:300,vol:0.8})]);
+    opts.push(['tromboneLow',()=>trombone(pick([58,70]),true)]);
+  }
+  files.forEach((b,i)=>opts.push(['file'+i,()=>tape(b,{rate:rand(0.85,1.25),dur:Math.min(b.duration/1.25,6),vol:0.9})]));
+  let o;do o=pick(opts);while(o[0]===lastSting&&opts.length>1);
+  lastSting=o[0];
+  const len=o[1]();
+  stingUntil=ac.currentTime+len+0.2;
+  return true;
+}
 
 /* ---------- fullscreen ---------- */
 const appEl=document.querySelector('.app'),fsBtn=document.getElementById('fsBtn');
@@ -431,17 +514,27 @@ const visibleIdx=i=>Math.abs(S.viewF-S.view)<0.02&&[0,1,2].some(s=>mod(S.view+s,
 
 function newGame(){
   Object.assign(S,{mode:'play',score:0,lives:START_BADGES,nextBadge:BADGE_EVERY,stage:1,view:0,viewF:0,time:STAGE_TIME,spawnT:1.4,cool:0,hitT:0,clearT:0,bonus:0,shots:0,hits:0,paused:false,flash:0,shake:0,
-    rest:null,prevHi:hi,entryShown:false,rankMsg:''});
+    rest:null,prevHi:hi,entryShown:false,rankMsg:'',lostMoney:0,vaultT:0});
   newDoors();pops=[];fx=[];sfx.start();
   S.banner=2.2;
 }
 function addScore(v){
-  S.score+=v;
+  S.score+=v;S.vaultT=0.6;S.vaultUp=true;
   while(S.score>=S.nextBadge){
     S.nextBadge+=BADGE_EVERY;
     if(S.lives<MAX_BADGES){S.lives++;S.badgeT=1.6;sfx.badge();}
   }
-  if(S.score>hi){hi=S.score;try{localStorage.setItem('fb-hi',String(hi));}catch(e){}}}
+}
+// money leaves the vault: bills fly from the counter up to whoever took them
+function loseMoney(v,x){
+  v=Math.min(S.score,Math.round(v/10)*10);S.lostMoney=v;
+  if(v<=0)return;
+  S.score-=v;S.vaultT=1.2;S.vaultUp=false;
+  pop(x,DOOR_T+150,`-$${v.toLocaleString()}`,'#ff6a50');
+  for(let k=0;k<14;k++)fx.push({type:'bill',x:x+rand(-60,60),y:rand(440,470),vx:rand(-40,40),vy:rand(-420,-300),g:380,rot:rand(0,6),vr:rand(-6,6),ph:rand(0,6),life:rand(0.9,1.3),max:1.3});
+}
+// the final vault is what counts, so the best record is saved when the game ends
+function saveBest(){if(S.score>hi){hi=S.score;try{localStorage.setItem('fb-hi',String(hi));}catch(e){}}}
 function pop(x,y,text,color='#f3e3c3'){pops.push({x,y,text,color,life:1.1});}
 // a short buzz in the hand on phones that support it (Android Chrome; iPhones ignore it)
 function buzz(p){try{if(navigator.vibrate)navigator.vibrate(p);}catch(e){}}
@@ -469,7 +562,7 @@ function renderBoard(){
   if(!list.length)body.innerHTML='<tr><td class="empty">아직 기록이 없습니다</td></tr>';
   list.forEach((r,i)=>{
     const tr=document.createElement('tr');if(myName&&r.name===myName)tr.className='me';
-    [[i+1,'n'],[r.name,''],[r.score.toLocaleString(),'s'],[`${r.stage}일 · ${r.date}`,'m']].forEach(([v,c])=>{const td=document.createElement('td');td.textContent=v;if(c)td.className=c;tr.appendChild(td);});
+    [[i+1,'n'],[r.name,''],['$'+r.score.toLocaleString(),'s'],[`${r.stage}일 · ${r.date}`,'m']].forEach(([v,c])=>{const td=document.createElement('td');td.textContent=v;if(c)td.className=c;tr.appendChild(td);});
     body.appendChild(tr);
   });
   $('boardCount').textContent=`${PERIODS[boardTab]} 플레이 ${(BOARD.counts&&BOARD.counts[boardTab])||0}회`;
@@ -490,7 +583,7 @@ boardModal.querySelector('.tabs').addEventListener('keydown',e=>{
   if(to===null)return;e.preventDefault();const b=boardTabs[(to+n)%n];boardTab=b.dataset.p;renderBoard();b.focus();
 });
 function openEntry(){
-  $('eScore').textContent=S.score.toLocaleString();$('eStage').textContent=S.stage+'일';
+  $('eScore').textContent='$'+S.score.toLocaleString();$('eStage').textContent=S.stage+'일';
   $('eAcc').textContent=(S.shots?Math.round(S.hits/S.shots*100):0)+'%';
   $('eMsg').textContent='';$('eMsg').className='msg';$('eSave').disabled=false;
   nameIn.value=myName;entryModal.hidden=false;
@@ -519,9 +612,14 @@ $('entryForm').addEventListener('submit',e=>{
 });
 if(SCORE_API){boardBtn.hidden=false;loadBoard();setInterval(()=>{if(S.mode!=='play')loadBoard();},60000);}
 
-function playerHit(why){
+function playerHit(why,x=W/2){
   if(S.hitT>0)return;
+  S.lostMoney=0;
+  if(why==='강도에게 당했습니다')loseMoney(Math.max(200,S.score*0.12),x);
+  else if(why==='다이너마이트가 터졌습니다')loseMoney(Math.max(150,S.score*0.08),x);
+  else if(why==='손님을 쐈습니다')loseMoney(300,x);
   S.lives--;S.hitT=2;S.hitWhy=why;S.flash=0.5;S.shake=0.5;buzz([70,50,140]);
+  sting(S.lives<=0?'over':'hit');
   for(const d of doors){if(d.occ&&!d.occ.dead)d.occ.leaving=true;d.bomb=null;}
 }
 
@@ -544,6 +642,28 @@ function spawn(){
   sfx.creak();
 }
 
+/* every downed robber goes a different way: a fall style plus one thing flying off him, never the same pair twice in a row */
+const DEATHS=['back','spin','slump','fly','side'];
+let lastDeath='',lastProp='';
+function robberDown(o,cx){
+  const base=DOOR_T+DOOR_H,headY=base-178*0.95,hatY=base-195*0.95,f=o.fall;
+  let death;do death=pick(DEATHS);while(death===lastDeath);
+  o.death=lastDeath=death;
+  const props=['hat','hat','bandana','bills','stars'];
+  if(o.drawn)props.push('gun','gun');
+  if(o.kind==='trick'&&o.look.stache)props.push('stache','stache','stache');
+  let prop;do prop=pick(props);while(prop===lastProp&&props.length>1);
+  lastProp=prop;
+  const F=(t)=>fx.push(t);
+  if(prop==='hat'){o.noHat=true;F({type:'hat',x:cx,y:hatY,vx:rand(40,90)*-f,vy:rand(-260,-200),g:620,rot:0,vr:rand(6,10)*-f,life:1.3,max:1.3});}
+  if(prop==='gun'){o.noGun=true;F({type:'gun',x:cx+14,y:base-130*0.95,vx:rand(70,120)*(Math.random()<.5?-1:1),vy:rand(-300,-240),g:700,rot:0,vr:rand(14,20),life:1.2,max:1.2});}
+  if(prop==='bandana'){o.noBandana=true;F({type:'cloth',x:cx,y:headY+12,vx:rand(-30,30),vy:-120,g:160,term:70,rot:0,vr:rand(-3,3),ph:rand(0,6),life:1.8,max:1.8});}
+  if(prop==='stache'){o.noStache=true;F({type:'stache',x:cx,y:headY+10,vx:rand(-90,90),vy:-260,g:600,rot:0,vr:rand(-16,16),life:1.1,max:1.1,col:o.look.hair});
+    pop(cx,headY-50,'가짜 수염!','#ffd36b');}
+  if(prop==='bills')for(let k=0;k<9;k++)F({type:'bill',x:cx+rand(-14,14),y:base-100,vx:rand(-110,110),vy:rand(-260,-140),g:260,term:60,rot:rand(0,6),vr:rand(-6,6),ph:rand(0,6),life:rand(1.4,2),max:2});
+  if(prop==='stars')F({type:'stars',x:cx,y:hatY-6,life:1.1,max:1.1,ph:rand(0,6)});
+  if(Math.random()<0.35)F({type:'bang',x:cx+rand(-30,30),y:headY-rand(10,40),text:pick(['탕!','BANG!','명중!','POW!']),life:0.55,max:0.55,rot:rand(-0.3,0.3)});
+}
 function shoot(s){
   if(S.mode!=='play'||S.paused||S.rest||S.hitT>0||S.clearT>0||S.cool>0)return;
   if(Math.abs(S.viewF-S.view)>0.02)return;
@@ -551,19 +671,18 @@ function shoot(s){
   const i=mod(S.view+s,N),d=doors[i],cx=SLOT_X[s];
   fx.push({type:'muzzle',x:cx,y:DOOR_T+95,life:0.12});
   for(let k=0;k<4;k++)fx.push({type:'smoke',x:cx+rand(-10,10),y:DOOR_T+95+rand(-6,6),vx:rand(-14,14),vy:rand(-40,-18),r:rand(7,12),life:0.9,max:0.9});
-  if(d.bomb){d.bomb=null;S.hits++;addScore(200);pop(cx,DOOR_T+110,'해체 +200','#ffd36b');sfx.defuse();
+  if(d.bomb){d.bomb=null;S.hits++;addScore(200);pop(cx,DOOR_T+110,'해체 포상 +$200','#ffd36b');sfx.defuse();
     for(let k=0;k<10;k++)fx.push({type:'spark',x:cx+8,y:DOOR_T+66,vx:rand(-90,90),vy:rand(-140,-30),g:320,life:0.6,max:0.6});
     return;}
   const o=d.occ;
   if(o&&!o.dead&&!o.leaving&&d.o>0.6){
     o.dead=true;o.deadT=0;o.fall=Math.random()<0.5?-1:1;
     for(let k=0;k<8;k++)fx.push({type:'dust',x:cx+rand(-20,20),y:DOOR_T+DOOR_H-rand(4,30),vx:rand(-50,50),vy:rand(-30,-5),r:rand(6,14),life:0.8,max:0.8});
-    if(o.kind==='cust'){pop(cx,DOOR_T+60,'손님을 쐈다!','#ff8a70');playerHit('손님을 쐈습니다');return;}
-    // the robber's hat goes flying
-    fx.push({type:'hat',x:cx,y:DOOR_T+DOOR_H-195*0.95,vx:rand(-60,60),vy:-230,g:620,rot:0,vr:rand(-9,9),life:1.3,max:1.3});
+    if(o.kind==='cust'){pop(cx,DOOR_T+60,'손님을 쐈다!','#ff8a70');playerHit('손님을 쐈습니다',cx);return;}
+    robberDown(o,cx);
     S.hits++;
     const pts=o.kind==='trick'?500:o.drawn?300:200;
-    pop(cx,DOOR_T+60,o.kind==='trick'?'변장 간파 +500':o.drawn?'맞대결 +300':'+200',o.kind==='trick'?'#ffd36b':'#f3e3c3');
+    pop(cx,DOOR_T+60,o.kind==='trick'?'변장 간파 +$500':o.drawn?'맞대결 현상금 +$300':'현상금 +$200',o.kind==='trick'?'#ffd36b':'#f3e3c3');
     addScore(pts);sfx.down();
     return;
   }
@@ -635,7 +754,7 @@ function update(dt){
   S.t+=dt;
   if(S.mode==='over'){S.overT-=dt;if(S.overT<=0&&!S.entryShown&&SCORE_API&&S.score>0){S.entryShown=true;openEntry();}}
   if(S.mode!=='play'){updateFx(dt);return;}
-  S.badgeT=Math.max(0,(S.badgeT||0)-dt);
+  S.badgeT=Math.max(0,(S.badgeT||0)-dt);S.vaultT=Math.max(0,(S.vaultT||0)-dt);
   S.cool=Math.max(0,S.cool-dt);S.flash=Math.max(0,S.flash-dt);S.shake=Math.max(0,S.shake-dt);S.banner=Math.max(0,(S.banner||0)-dt);
   // slide the hall toward the chosen door
   const dv=S.view-S.viewF;S.viewF+=Math.sign(dv)*Math.min(Math.abs(dv),dt*7);
@@ -655,7 +774,7 @@ function update(dt){
   }else if(S.hitT>0){
     S.hitT-=dt;
     if(S.hitT<=0){
-      if(S.lives<=0){S.mode='over';S.overT=1.2;}
+      if(S.lives<=0){S.mode='over';S.overT=1.2;saveBest();}
       else S.rest={kind:'hit',t:0,count:null,why:S.hitWhy};
     }
   }else if(S.clearT>0){
@@ -682,7 +801,7 @@ function update(dt){
         d.bomb.tac=!d.bomb.tac;
         sfx.tick({tac:d.bomb.tac,vol:visibleIdx(i)?1:0.55,rate:1+0.25*(1-f)});
       }
-      if(d.bomb.t<=0){d.bomb=null;sfx.boom();fx.push({type:'boom',life:0.8});playerHit('다이너마이트가 터졌습니다');S.shake=1.2;buzz([220,60,320]);}
+      if(d.bomb.t<=0){d.bomb=null;sfx.boom();fx.push({type:'boom',life:0.8});playerHit('다이너마이트가 터졌습니다',W/2);S.shake=1.2;buzz([220,60,320]);}
     }
     if(!o)continue;
     if(o.leaving&&d.o<=0.01){d.occ=null;continue;}
@@ -693,18 +812,19 @@ function update(dt){
       if(o.t>=1.0&&!o.paid){
         o.paid=true;
         const sx=SLOT_X[mod(i-S.view,N)]||W/2,first=!d.dep;
-        if(first){d.dep=true;addScore(100);pop(sx,DOOR_T+40,'입금 +100','#ffd36b');}
-        else addScore(30);
+        const amt=first?10*Math.round(rand(8,20)):10*Math.round(rand(2,6));
+        if(first)d.dep=true;
+        addScore(amt);pop(sx,DOOR_T+40,`예금 +$${amt}`,first?'#ffd36b':'#e8d8b8');
         for(let k=0;k<(first?6:3);k++)fx.push({type:'coin',x:sx+rand(-12,12),y:DOOR_T+80,vx:rand(-70,70),vy:rand(-220,-140),g:600,rot:rand(0,6),vr:rand(8,16),life:0.9,max:0.9});
         sfx.coin();
       }
-      if(o.t>=1.5)o.leaving=true;
+      if(o.t>=2.35)o.leaving=true;   // turns round and walks back out after paying in
     }else if(o.kind==='trick'){
       if(o.t>=0.7){o.kind='rob';o.revealed=true;o.flashT=0.2;o.t=0;o.drawAt=0.25;sfx.draw();}
     }else if(o.kind==='rob'){
       if(!visibleIdx(i)){if(o.t>2.6)o.leaving=true;continue;}
       if(!o.drawn&&o.t>=o.drawAt){o.drawn=true;sfx.draw();}
-      if(o.drawn){o.drawnT+=dt;if(o.drawnT>=o.fireIn){o.fired=true;o.leaving=true;sfx.enemy();fx.push({type:'enemyshot',x:SLOT_X[mod(i-S.view,N)],life:0.15});playerHit('강도에게 당했습니다');}}
+      if(o.drawn){o.drawnT+=dt;if(o.drawnT>=o.fireIn){o.fired=true;o.leaving=true;sfx.enemy();fx.push({type:'enemyshot',x:SLOT_X[mod(i-S.view,N)],life:0.15});playerHit('강도에게 당했습니다',SLOT_X[mod(i-S.view,N)]||W/2);}}
     }
   }
   if(!S.rest&&S.clearT<=0&&S.hitT<=0&&doors.every(d=>d.dep)){
@@ -719,6 +839,8 @@ function updateFx(dt){
     f.life-=dt;
     if(f.vx!=null){f.x+=f.vx*dt;f.y+=f.vy*dt;if(f.g)f.vy+=f.g*dt;if(f.vr)f.rot+=f.vr*dt;}
     if(f.type==='smoke'||f.type==='dust'){f.r+=dt*16;f.vx*=0.96;f.vy*=0.97;}
+    if(f.term&&f.vy>f.term)f.vy=f.term;                          // paper and cloth float down
+    if(f.type==='bill'||f.type==='cloth'){f.x+=Math.sin(f.life*7+f.ph)*45*dt;f.vx*=0.96;}
   }
   fx=fx.filter(f=>f.life>0);
   syncPad();
@@ -777,8 +899,8 @@ function drawCounter(){
   ctx.fillStyle='#d8b25a';ctx.fillRect(0,470,W,4);ctx.fillStyle='#8a6a2a';ctx.fillRect(0,474,W,2);
   for(let x=20;x<W;x+=60){ctx.fillStyle='#d8b25a';ctx.fillRect(x,474,4,46);}
   // teller's brass nameplate
-  rr(W/2-90,482,180,26,4);ctx.fillStyle='#c9a24a';ctx.fill();ctx.strokeStyle='#7a5a1e';ctx.stroke();
-  txt('FRONTIER SAVINGS & LOAN',W/2,495,{size:11,color:'#3a2414',font:'west'});
+  rr(W/2-118,482,236,26,4);ctx.fillStyle='#c9a24a';ctx.fill();ctx.strokeStyle='#7a5a1e';ctx.stroke();
+  txt("JP'S FRONTIER SAVINGS & LOAN",W/2,495,{size:11,color:'#3a2414',font:'west'});
 }
 /* ---------- people: shaded figures lit from the lamp on the upper left ---------- */
 function shade(hex,a){
@@ -787,7 +909,7 @@ function shade(hex,a){
 }
 function lit(x0,x1,col){const g=ctx.createLinearGradient(x0,0,x1,0);g.addColorStop(0,shade(col,0.22));g.addColorStop(0.5,col);g.addColorStop(1,shade(col,-0.45));return g;}
 function ell(x,y,rx,ry,fill){ctx.fillStyle=fill;ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);ctx.fill();}
-function holding(o){return o.kind==='cust'&&o.t>0.45&&!o.dead;}
+function holding(o){return o.kind==='cust'&&o.t>0.45&&o.t<1.0&&!o.dead;}
 
 function drawPerson(o,cx,base){
   const L=o.look,isRob=o.kind==='rob',t=S.t;
@@ -795,10 +917,31 @@ function drawPerson(o,cx,base){
   if(o.dead){
     // knocked backward: a quick jolt, then the body tips away from us, pivoting at the boots,
     // so it foreshortens toward the floor instead of toppling sideways
-    const k=Math.min(1,o.deadT*2.2),e=k*k,jolt=Math.sin(Math.min(1,o.deadT*9)*Math.PI)*4;
-    ctx.translate(cx,base-jolt);ctx.scale(1-0.1*e,Math.max(0.12,Math.cos(e*1.4)));
-    ctx.globalAlpha=Math.max(0,1-Math.max(0,o.deadT-0.4)*2.5);}
+    const k=Math.min(1,o.deadT*2.2),e=k*k,jolt=Math.sin(Math.min(1,o.deadT*9)*Math.PI)*4,T=o.deadT,f=o.fall||1;
+    const fade=Math.max(0,1-Math.max(0,T-0.4)*2.5);
+    switch(o.death){
+      case 'spin':   // twirls round on his heels, then drops
+        ctx.translate(cx,base);ctx.scale(Math.cos(T*16)*(1-0.3*e),Math.max(0.15,1-Math.max(0,T-0.35)*2.4));ctx.globalAlpha=fade;break;
+      case 'slump':  // knees give way and he crumples straight down
+        ctx.translate(cx,base);ctx.scale(1+0.25*e,Math.max(0.2,1-0.75*e));ctx.globalAlpha=fade;break;
+      case 'fly':    // blown back into the dark of the doorway
+        ctx.translate(cx+f*14*e,base-26*Math.sin(Math.min(1,T*2.5)*Math.PI));ctx.scale(1-0.5*e,1-0.5*e);
+        ctx.globalAlpha=Math.max(0,1-T*1.4);break;
+      case 'side':   // topples over sideways, pivoting on one boot
+        ctx.translate(cx+f*18,base);ctx.rotate(f*e*1.35);ctx.translate(-f*18,0);ctx.globalAlpha=fade;break;
+      default:       // knocked backward, foreshortening toward the floor
+        ctx.translate(cx,base-jolt);ctx.scale(1-0.1*e,Math.max(0.12,Math.cos(e*1.4)));ctx.globalAlpha=fade;
+    }}
   else ctx.translate(cx,base);
+  o.back=false;
+  if(o.kind==='cust'&&!o.dead&&o.t>1.1){
+    // after the deposit: turn on the spot (a quick flip), then walk off into the dark street behind
+    const tt=o.t-1.1,turn=Math.min(1,tt/0.3),c=Math.cos(turn*Math.PI),w=Math.min(1,Math.max(0,tt-0.3)/0.95);
+    o.back=turn>0.5;
+    ctx.translate(0,-22*w-Math.abs(Math.sin(Math.max(0,tt-0.3)*11))*3*(w>0?1:0));
+    ctx.scale(Math.max(0.12,Math.abs(c))*(1-0.4*w),1-0.4*w);
+    ctx.globalAlpha=1-0.7*w;
+  }
   ctx.scale(0.95,0.95*(1+0.012*Math.sin(t*2.2+(L.ph||0))));   // breathing
   ell(0,-2,34,6,'rgba(0,0,0,.45)');                           // floor shadow
   if(L.f&&!isRob)drawWoman(o,L);else drawMan(o,L,isRob);
@@ -817,13 +960,18 @@ function drawMan(o,L,isRob){
   ctx.lineTo(flare,hem);ctx.quadraticCurveTo(36,-110,31,-152);ctx.lineTo(14,-160);ctx.closePath();
   ctx.fillStyle=lit(-34,34,coat);ctx.fill();
   ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.moveTo(-2,-112);ctx.lineTo(2,-112);ctx.lineTo(isRob?7:3,hem);ctx.lineTo(isRob?-7:-3,hem);ctx.closePath();ctx.fill();
+  if(o.back){   // the back of the coat: a centre seam and a vent
+    ctx.strokeStyle='rgba(0,0,0,.3)';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(0,-160);ctx.lineTo(0,hem);ctx.stroke();
+    ctx.fillStyle=shade(L.coat,-0.25);ctx.fillRect(-12,-162,24,5);
+  }
   // vest or dark shirt
-  if(!isRob){
+  if(o.back){}else if(!isRob){
     ctx.fillStyle=lit(-14,14,L.vest);ctx.beginPath();ctx.moveTo(-13,-150);ctx.lineTo(13,-150);ctx.lineTo(14,-96);ctx.lineTo(0,-90);ctx.lineTo(-14,-96);ctx.closePath();ctx.fill();
     for(let k=0;k<4;k++)ell(0,-140+k*12,1.6,1.6,'#d8b25a');
     ctx.strokeStyle='#d8b25a';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(-10,-112);ctx.quadraticCurveTo(-4,-104,2,-112);ctx.stroke();  // watch chain
   }else{ctx.fillStyle='#3a3530';ctx.fillRect(-12,-150,24,58);}
   // collar + tie
+  if(!o.back){
   ctx.fillStyle=isRob?'#5a5048':'#efe6d2';ctx.beginPath();ctx.moveTo(-10,-160);ctx.lineTo(10,-160);ctx.lineTo(0,-138);ctx.closePath();ctx.fill();
   if(!isRob){
     ctx.fillStyle=L.tie;ctx.beginPath();
@@ -835,6 +983,7 @@ function drawMan(o,L,isRob){
   ctx.fillStyle=shade(coat.startsWith('#')?coat:'#2b2622',-0.3);
   ctx.beginPath();ctx.moveTo(-12,-160);ctx.lineTo(-22,-152);ctx.lineTo(-13,-112);ctx.lineTo(-8,-132);ctx.closePath();ctx.fill();
   ctx.beginPath();ctx.moveTo(12,-160);ctx.lineTo(22,-152);ctx.lineTo(13,-112);ctx.lineTo(8,-132);ctx.closePath();ctx.fill();
+  }
   // gun belt with cartridge loops, holster on the right hip
   if(isRob){
     ctx.fillStyle='#3a2616';ctx.fillRect(-30,-92,60,8);ctx.fillStyle='#c9a24a';for(let k=-24;k<=20;k+=6)ctx.fillRect(k,-91,3,6);
@@ -845,8 +994,9 @@ function drawMan(o,L,isRob){
   const coatFill=coat.startsWith('#')?coat:'#2b2622';
   const arm=x=>{ctx.fillStyle=lit(x-6,x+6,coatFill);rr(x-6,-152,12,68,6);ctx.fill();};
   arm(-35);
-  if(isRob&&o.drawn)drawGunArm(o,coatFill,L);else arm(35);
-  if(!holding(o)){ell(-35,-82,6,7,L.skin);if(!(isRob&&o.drawn))ell(isRob?30:35,isRob?-92:-82,6,7,L.skin);}
+  const gunUp=isRob&&o.drawn&&!o.noGun;
+  if(gunUp)drawGunArm(o,coatFill,L);else arm(35);
+  if(!holding(o)){ell(-35,-82,6,7,L.skin);if(!gunUp)ell(isRob?30:35,isRob?-92:-82,6,7,L.skin);}
   if(holding(o))drawBag(o);
 }
 function drawWoman(o,L){
@@ -856,8 +1006,8 @@ function drawWoman(o,L){
   [-18,-6,6,18].forEach(x=>{ctx.beginPath();ctx.moveTo(x*0.4,-96);ctx.quadraticCurveTo(x*0.8,-50,x,-4);ctx.stroke();});
   // bodice, lace collar, brooch
   ctx.fillStyle=lit(-18,18,L.dress);ctx.beginPath();ctx.moveTo(-14,-160);ctx.lineTo(-18,-152);ctx.lineTo(-15,-100);ctx.lineTo(15,-100);ctx.lineTo(18,-152);ctx.lineTo(14,-160);ctx.closePath();ctx.fill();
-  ctx.fillStyle='#f1e8d6';ctx.beginPath();ctx.moveTo(-9,-163);ctx.lineTo(9,-163);ctx.lineTo(7,-152);ctx.lineTo(-7,-152);ctx.closePath();ctx.fill();
-  ell(0,-150,2.5,2.5,'#d8b25a');
+  if(!o.back){ctx.fillStyle='#f1e8d6';ctx.beginPath();ctx.moveTo(-9,-163);ctx.lineTo(9,-163);ctx.lineTo(7,-152);ctx.lineTo(-7,-152);ctx.closePath();ctx.fill();
+  ell(0,-150,2.5,2.5,'#d8b25a');}
   // shawl over the shoulders
   ctx.fillStyle=lit(-30,30,L.shawl);
   ctx.beginPath();ctx.moveTo(-14,-160);ctx.quadraticCurveTo(-32,-150,-28,-118);ctx.lineTo(-12,-126);ctx.lineTo(-8,-150);ctx.closePath();ctx.fill();
@@ -875,6 +1025,10 @@ function drawHead(o,L,t,isRob){
   ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(0,-178,fem?13.5:14.5,fem?16:17,0,0,Math.PI*2);ctx.fill();
   ell(-14.5,-177,3,5,shade(L.skin,-0.15));ell(14.5,-177,3,5,shade(L.skin,-0.3));
   if(!fem){ctx.fillStyle=L.hair;ctx.fillRect(-15,-191,5,10);ctx.fillRect(10,-191,5,10);}
+  if(o.back){   // seen from behind: the back of the head, no face
+    if(fem){ell(0,-179,15,17,L.hair);ell(0,-190,8,7,shade(L.hair,0.1));}
+    else{ctx.fillStyle=L.hair;ctx.beginPath();ctx.ellipse(0,-180,14.5,15.5,0,0,Math.PI*2);ctx.fill();ctx.fillStyle=shade(L.skin,-0.2);ctx.fillRect(-7,-166,14,4);}
+  }else{
   // eyes: blink now and then; a disguised robber's eyes keep darting (the tell)
   const blink=((t+(L.ph||0))%3.4)<0.12,shifty=o.kind==='trick'?Math.sin(t*9)*1.8:0;
   if(blink||o.dead){ctx.strokeStyle='#2a1a10';ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(-9,-181);ctx.lineTo(-3,-181);ctx.moveTo(3,-181);ctx.lineTo(9,-181);ctx.stroke();}
@@ -884,7 +1038,9 @@ function drawHead(o,L,t,isRob){
   else{ctx.moveTo(-9,-186);ctx.lineTo(-3,-186.5);ctx.moveTo(9,-186);ctx.lineTo(3,-186.5);}
   ctx.stroke();
   ctx.fillStyle=shade(L.skin,-0.28);ctx.beginPath();ctx.moveTo(0,-180);ctx.lineTo(-3,-171);ctx.lineTo(2,-171);ctx.closePath();ctx.fill();
-  if(isRob){
+  if(isRob&&o.noBandana){
+    ctx.strokeStyle='#6a2a1a';ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(-5,-163);ctx.quadraticCurveTo(0,-166,5,-163);ctx.stroke();   // a grimace, the bandana gone
+  }else if(isRob){
     // bandana: folded cloth with a printed pattern
     const g2=ctx.createLinearGradient(0,-176,0,-154);g2.addColorStop(0,'#c0392b');g2.addColorStop(1,'#7a1f17');
     ctx.fillStyle=g2;ctx.beginPath();ctx.moveTo(-15,-176);ctx.quadraticCurveTo(0,-179,15,-176);ctx.lineTo(13,-164);ctx.lineTo(0,-152);ctx.lineTo(-13,-164);ctx.closePath();ctx.fill();
@@ -894,15 +1050,16 @@ function drawHead(o,L,t,isRob){
     ell(0,-165,3.2,1.6,'#b5524a');
   }else{
     if(L.beard){ctx.fillStyle=L.hair;ctx.beginPath();ctx.moveTo(-13,-176);ctx.quadraticCurveTo(-12,-158,0,-157);ctx.quadraticCurveTo(12,-158,13,-176);ctx.lineTo(9,-170);ctx.quadraticCurveTo(0,-164,-9,-170);ctx.closePath();ctx.fill();}
-    if(L.stache){ctx.fillStyle=L.hair;ctx.beginPath();ctx.moveTo(0,-170);ctx.quadraticCurveTo(-6,-171,-10,-165);ctx.quadraticCurveTo(-5,-167,0,-167);ctx.quadraticCurveTo(5,-167,10,-165);ctx.quadraticCurveTo(6,-171,0,-170);ctx.fill();}
+    if(L.stache&&!o.noStache){ctx.fillStyle=L.hair;ctx.beginPath();ctx.moveTo(0,-170);ctx.quadraticCurveTo(-6,-171,-10,-165);ctx.quadraticCurveTo(-5,-167,0,-167);ctx.quadraticCurveTo(5,-167,10,-165);ctx.quadraticCurveTo(6,-171,0,-170);ctx.fill();}
     ctx.strokeStyle='#6a2a1a';ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(-4,-164);ctx.quadraticCurveTo(0,-162,4,-164);ctx.stroke();
+  }
   }
   if(fem){
     // small bonnet with a ribbon and flower
     ctx.fillStyle=lit(-22,22,L.shawl);ctx.beginPath();ctx.ellipse(0,-195,22,5,0,0,Math.PI*2);ctx.fill();
     ctx.beginPath();ctx.moveTo(-13,-195);ctx.quadraticCurveTo(-12,-210,0,-210);ctx.quadraticCurveTo(12,-210,13,-195);ctx.closePath();ctx.fill();
     ctx.fillStyle=L.dress;ctx.fillRect(-13,-200,26,4);ell(10,-201,4,4,'#e8a0a8');
-  }else{
+  }else if(!o.noHat){
     const hat=isRob?'#1c1917':L.hat;
     ell(0,-188,15,5,'rgba(0,0,0,.28)');                                     // brim shadow on the face
     ctx.fillStyle=lit(-16,16,hat);ctx.beginPath();ctx.moveTo(-15,-193);ctx.quadraticCurveTo(-16,-212,-8,-214);ctx.quadraticCurveTo(0,-209,8,-214);ctx.quadraticCurveTo(16,-212,15,-193);ctx.closePath();ctx.fill();
@@ -1003,10 +1160,11 @@ function drawBombArrow(){
 }
 function drawHud(){
   ctx.fillStyle='#1d120a';ctx.fillRect(0,0,W,84);
-  txt('SCORE',14,14,{size:10,color:'#b39672',align:'left',font:'west'});
-  txt(String(S.score).padStart(6,'0'),14,29,{size:16,align:'left',font:'num'});
-  txt('HIGH',W/2,14,{size:10,color:'#b39672',font:'west'});
-  txt(String(hi).padStart(6,'0'),W/2,29,{size:16,font:'num'});
+  txt('VAULT',14,14,{size:10,color:'#b39672',align:'left',font:'west'});
+  const vc=S.vaultT>0?(S.vaultUp?'#ffd36b':'#ff6a50'):'#f3e3c3';
+  txt('$'+S.score.toLocaleString(),14,29,{size:16,align:'left',font:'num',color:vc});
+  txt('BEST',W/2,14,{size:10,color:'#b39672',font:'west'});
+  txt('$'+hi.toLocaleString(),W/2,29,{size:16,font:'num'});
   txt('DAY '+S.stage,W-14,14,{size:10,color:'#b39672',align:'right',font:'west'});
   // badges: newest one pulses when just earned
   for(let k=0;k<Math.max(0,S.lives);k++){
@@ -1024,7 +1182,7 @@ function drawBadgeNotice(){
 }
 function drawTitle(){
   ctx.fillStyle='rgba(20,12,7,.78)';ctx.fillRect(0,0,W,H);
-  txt('FRONTIER SAVINGS',W/2,62,{size:15,color:'#d8b25a',font:'west'});
+  txt("JP'S FRONTIER SAVINGS & LOAN",W/2,62,{size:14,color:'#d8b25a',font:'west'});
   txt('황야 은행 수비대',W/2,108,{size:46,color:'#f3e3c3'});
   ctx.fillStyle='#d8b25a';ctx.fillRect(W/2-110,138,220,2);
   // the title screen takes turns: how to play, then today's and all-time rankings once there are any
@@ -1034,8 +1192,8 @@ function drawTitle(){
   if(pages.length>1)pages.forEach((p,k)=>{ctx.fillStyle=p===page?'#ffd36b':'#5a3a20';ctx.beginPath();ctx.arc(W/2+(k-(pages.length-1)/2)*14,150,3.5,0,Math.PI*2);ctx.fill();});
   if(page!=='help'){drawBoardPage(page);}else{
   const rows=[
-    [{kind:'cust',t:0.8},'손님','쏘지 마세요 · 돈을 맡기면 장부에 도장'],
-    [{kind:'rob',t:0,drawn:true},'강도','총을 쏘기 전에 먼저 쏘세요'],
+    [{kind:'cust',t:0.8},'손님','쏘지 마세요 · 예금을 맡기면 금고가 불어납니다'],
+    [{kind:'rob',t:0,drawn:true},'강도','먼저 쏘면 현상금 · 당하면 금고를 털립니다'],
     [{kind:'trick',t:0},'변장 강도','눈동자가 흔들리면 수상한 손님'],
   ];
   rows.forEach(([o,name,desc],k)=>{
@@ -1046,7 +1204,7 @@ function drawTitle(){
     txt(desc,120,y-22,{size:14,align:'left',color:'#e8d8b8'});
   });
   txt('12개 창구 모두에서 입금을 받으면 하루 끝 · 둘째 날부터 다이너마이트 주의',W/2,420,{size:13,color:'#b39672'});
-  txt('보안관 배지 5개로 시작 · 4,000점마다 보너스 배지 (최대 9개)',W/2,440,{size:13,color:'#b39672'});
+  txt('보안관 배지 5개로 시작 · 금고 $4,000마다 보너스 배지 (최대 9개)',W/2,440,{size:13,color:'#b39672'});
   }
   if(Math.floor(S.t*2)%2)txt('PRESS ENTER',W/2,462,{size:18,color:'#ffd36b',font:'west'});
   txt('또는 화면을 눌러 시작',W/2,490,{size:15});
@@ -1057,13 +1215,14 @@ function drawRest(){
   rr(W/2-160,170,320,200,10);ctx.fillStyle='rgba(29,18,10,.95)';ctx.fill();ctx.strokeStyle='#6b4224';ctx.lineWidth=2;ctx.stroke();
   if(r.kind==='hit'){
     txt('숨 고르기',W/2,202,{size:26,color:'#ffd36b'});
-    txt(r.why,W/2,236,{size:17,color:'#ff8a70'});
-    for(let k=0;k<S.lives;k++)star(W/2-(S.lives-1)*12+k*24,270,9,'#d8b25a');
-    txt(`남은 보안관 배지 ${S.lives}개`,W/2,296,{size:15,color:'#b39672'});
+    txt(r.why,W/2,232,{size:17,color:'#ff8a70'});
+    if(S.lostMoney)txt(`금고에서 $${S.lostMoney.toLocaleString()}을 잃었습니다`,W/2,256,{size:15,color:'#ff6a50'});
+    for(let k=0;k<S.lives;k++)star(W/2-(S.lives-1)*12+k*24,282,9,'#d8b25a');
+    txt(`남은 보안관 배지 ${S.lives}개 · 금고 $${S.score.toLocaleString()}`,W/2,306,{size:15,color:'#b39672'});
   }else{
     txt(`DAY ${S.stage} 영업 종료`,W/2,202,{size:24,color:'#ffd36b'});
-    txt(`남은 시간 보너스 +${S.bonus.toLocaleString()}`,W/2,236,{size:16});
-    txt(`점수 ${S.score.toLocaleString()}`,W/2,262,{size:16,font:'num'});
+    txt(`남은 시간 보너스 +$${S.bonus.toLocaleString()}`,W/2,236,{size:16});
+    txt(`금고 $${S.score.toLocaleString()}`,W/2,262,{size:16,font:'num'});
     txt(`다음: DAY ${S.stage+1} · 손님도 강도도 더 바빠집니다`,W/2,294,{size:14,color:'#b39672'});
   }
   if(r.count!=null){
@@ -1082,13 +1241,13 @@ function drawOver(){
   txt(title,W/2,159,{size:22,color:'#ffd36b'});
   const acc=S.shots?Math.round(S.hits/S.shots*100):0;
   rr(W/2-120,186,240,118,6);ctx.fillStyle='rgba(58,36,20,.55)';ctx.fill();
-  [['버틴 날',S.stage+'일'],['명중률',acc+'%'],['점수',S.score.toLocaleString()]].forEach(([a,b],k)=>{
+  [['버틴 날',S.stage+'일'],['명중률',acc+'%'],['지킨 돈','$'+S.score.toLocaleString()]].forEach(([a,b],k)=>{
     txt(a,W/2-100,212+k*34,{size:18,align:'left',color:'#b39672'});txt(b,W/2+100,212+k*34,{size:18,align:'right',font:'num'});
   });
   if(S.score>0&&S.score>(S.prevHi||0)){
     const p=1+0.06*Math.sin(S.t*6);
     ctx.save();ctx.translate(W/2,328);ctx.scale(p,p);txt('★ 새 최고 기록 ★',0,0,{size:19,color:'#ffd36b'});ctx.restore();
-  }else txt(`최고 기록 ${hi.toLocaleString()}`,W/2,328,{size:15,color:'#b39672',font:'num'});
+  }else txt(`최고 기록 $${hi.toLocaleString()}`,W/2,328,{size:15,color:'#b39672',font:'num'});
   if(S.rankMsg)txt(S.rankMsg,W/2,356,{size:16,color:'#7fd6a8'});
   if(S.overT<=0&&modalOpen()===false&&Math.floor(S.t*2)%2)txt('ENTER / 화면 터치로 다시 시작',W/2,400,{size:16,color:'#ffd36b'});
 }
@@ -1102,7 +1261,7 @@ function drawBoardPage(p){
     txt(String(k+1),W/2-150,y,{size:14,color:c,align:'left',font:'num'});
     txt(r.name,W/2-120,y,{size:15,color:c,align:'left'});
     txt(r.stage+'일',W/2+50,y,{size:13,color:'#b39672',align:'right'});
-    txt(r.score.toLocaleString(),W/2+156,y,{size:14,color:c,align:'right',font:'num'});
+    txt('$'+r.score.toLocaleString(),W/2+156,y,{size:14,color:c,align:'right',font:'num'});
   });
 }
 function draw(){
@@ -1133,6 +1292,24 @@ function draw(){
       ctx.fillStyle='#5a1a14';ctx.fillRect(-15,-3,30,4);
       ctx.fillStyle='#f3e3c3';ctx.beginPath();ctx.arc(4,-8,2.2,0,Math.PI*2);ctx.fill();   // bullet hole
       ctx.restore();}
+    if(f.type==='gun'){ctx.save();ctx.translate(f.x,f.y);ctx.rotate(f.rot);ctx.globalAlpha=Math.min(1,a*2.5);   // revolver side-on
+      ctx.fillStyle='#6b6b75';ctx.fillRect(-4,-4,26,6);ctx.fillStyle='#55555e';ctx.fillRect(-8,-7,12,12);
+      ctx.fillStyle='#5a3a20';ctx.beginPath();ctx.moveTo(-8,3);ctx.lineTo(-2,3);ctx.lineTo(-6,18);ctx.lineTo(-14,16);ctx.closePath();ctx.fill();
+      ctx.strokeStyle='#3a3a40';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(-3,8,4,0,Math.PI);ctx.stroke();ctx.restore();}
+    if(f.type==='cloth'){ctx.save();ctx.translate(f.x,f.y);ctx.rotate(f.rot+Math.sin(f.life*6+f.ph)*0.5);ctx.globalAlpha=Math.min(1,a*2.5);
+      ctx.scale(1,0.7+0.3*Math.sin(f.life*9+f.ph));ctx.fillStyle='#b0342a';ctx.beginPath();ctx.moveTo(-16,-8);ctx.quadraticCurveTo(0,-11,16,-8);ctx.lineTo(0,12);ctx.closePath();ctx.fill();
+      ctx.fillStyle='rgba(255,235,210,.7)';[[-6,-4],[6,-4],[0,2]].forEach(([x,y])=>{ctx.beginPath();ctx.arc(x,y,1.3,0,7);ctx.fill();});ctx.restore();}
+    if(f.type==='bill'){ctx.save();ctx.translate(f.x,f.y);ctx.rotate(f.rot+Math.sin(f.life*8+f.ph)*0.6);ctx.scale(1,Math.cos(f.life*10+f.ph));ctx.globalAlpha=Math.min(1,a*2);
+      ctx.fillStyle='#7a9a5a';ctx.fillRect(-9,-5,18,10);ctx.strokeStyle='#4a6a3a';ctx.lineWidth=1;ctx.strokeRect(-7,-3.5,14,7);
+      ctx.fillStyle='#3a5a2a';ctx.font='bold 7px Georgia';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('$',0,0.5);ctx.restore();}
+    if(f.type==='stache'){ctx.save();ctx.translate(f.x,f.y);ctx.rotate(f.rot);ctx.globalAlpha=Math.min(1,a*2.5);ctx.fillStyle=f.col||'#2a1a10';
+      ctx.beginPath();ctx.moveTo(0,-2);ctx.quadraticCurveTo(-7,-3,-12,4);ctx.quadraticCurveTo(-6,1,0,1);ctx.quadraticCurveTo(6,1,12,4);ctx.quadraticCurveTo(7,-3,0,-2);ctx.fill();ctx.restore();}
+    if(f.type==='stars'){for(let k=0;k<3;k++){const an=S.t*7+f.ph+k*Math.PI*2/3;   // dizzy stars circling the head
+      ctx.globalAlpha=Math.min(1,a*2);star(f.x+Math.cos(an)*22,f.y+Math.sin(an)*6,5,k%2?'#fff3c0':'#ffd36b');}ctx.globalAlpha=1;}
+    if(f.type==='bang'){const sc=Math.min(1,(f.max-f.life)*9)*(1+0.15*(1-a));ctx.save();ctx.translate(f.x,f.y);ctx.rotate(f.rot);ctx.scale(sc,sc);ctx.globalAlpha=Math.min(1,a*3);
+      ctx.fillStyle='#ffd36b';ctx.beginPath();for(let k=0;k<16;k++){const an=k*Math.PI/8,r=k%2?18:32;ctx.lineTo(Math.cos(an)*r*1.3,Math.sin(an)*r);}ctx.closePath();ctx.fill();
+      ctx.strokeStyle='#8a2018';ctx.lineWidth=2;ctx.stroke();
+      txt(f.text,0,1,{size:f.text.length>3?16:22,color:'#b02a18',font:f.text==='BANG!'||f.text==='POW!'?'west':'ko'});ctx.restore();}
   }
   ctx.globalAlpha=1;
   for(const p of pops){ctx.globalAlpha=Math.min(1,p.life*2);txt(p.text,p.x,p.y,{size:18,color:p.color});}
@@ -1145,7 +1322,7 @@ function draw(){
     if(S.banner>0){ctx.globalAlpha=Math.min(1,S.banner*2);rr(W/2-130,236,260,70,8);ctx.fillStyle='rgba(20,12,7,.85)';ctx.fill();
       txt('DAY '+S.stage,W/2,258,{size:22,color:'#ffd36b',font:'west'});txt('은행 문을 엽니다',W/2,286,{size:16});ctx.globalAlpha=1;}
     if(S.hitT>0&&S.lives>0){rr(W/2-140,236,280,70,8);ctx.fillStyle='rgba(20,12,7,.85)';ctx.fill();
-      txt(S.hitWhy,W/2,260,{size:20,color:'#ff8a70'});txt(`남은 보안관 배지 ${S.lives}개`,W/2,288,{size:15,color:'#b39672'});}
+      txt(S.hitWhy+(S.lostMoney?`  -$${S.lostMoney.toLocaleString()}`:''),W/2,260,{size:20,color:'#ff8a70'});txt(`남은 보안관 배지 ${S.lives}개`,W/2,288,{size:15,color:'#b39672'});}
     if(S.clearT>0){
       // a red "CLOSED" stamp slams down on the hall
       const k=Math.min(1,(2.4-S.clearT)/0.22),sc=1+1.4*Math.pow(1-k,2);
@@ -1156,7 +1333,7 @@ function draw(){
       txt('CLOSED',0,-10,{size:30,color:'#b02a18',font:'west'});
       txt(`DAY ${S.stage} 영업 종료`,0,20,{size:16,color:'#8a2018'});
       ctx.restore();
-      if(k>=1){txt(`남은 시간 보너스 +${S.bonus.toLocaleString()}`,W/2,340,{size:17,color:'#ffd36b'});}
+      if(k>=1){txt(`남은 시간 보너스 +$${S.bonus.toLocaleString()}`,W/2,340,{size:17,color:'#ffd36b'});}
     }
     if(S.rest)drawRest();
     if(S.paused){ctx.fillStyle='rgba(20,12,7,.7)';ctx.fillRect(0,0,W,H);txt('PAUSE',W/2,H/2-10,{size:28,color:'#ffd36b',font:'west'});txt('P 키나 화면을 눌러 계속',W/2,H/2+24,{size:15,color:'#b39672'});}
