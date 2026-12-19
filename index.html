@@ -662,7 +662,6 @@ function robberDown(o,cx){
     pop(cx,headY-50,'가짜 수염!','#ffd36b');}
   if(prop==='bills')for(let k=0;k<9;k++)F({type:'bill',x:cx+rand(-14,14),y:base-100,vx:rand(-110,110),vy:rand(-260,-140),g:260,term:60,rot:rand(0,6),vr:rand(-6,6),ph:rand(0,6),life:rand(1.4,2),max:2});
   if(prop==='stars')F({type:'stars',x:cx,y:hatY-6,life:1.1,max:1.1,ph:rand(0,6)});
-  if(Math.random()<0.35)F({type:'bang',x:cx+rand(-30,30),y:headY-rand(10,40),text:pick(['탕!','BANG!','명중!','POW!']),life:0.55,max:0.55,rot:rand(-0.3,0.3)});
 }
 function shoot(s){
   if(S.mode!=='play'||S.paused||S.rest||S.hitT>0||S.clearT>0||S.cool>0)return;
