@@ -26,7 +26,7 @@ html,body{height:100%}
 body{background:var(--bg);color:var(--ink);overflow:hidden;font-family:var(--f-ko);-webkit-user-select:none;user-select:none}
 .app{height:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:8px;background:var(--bg);
   padding-block:8px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
-.bar{width:100%;max-width:640px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--dim)}
+.bar{width:100%;max-width:max(640px,90vw);display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--dim)}
 .bar .keys{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .bar .btns{display:flex;gap:8px;flex:none}
 .bar button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--frame);border-radius:4px;padding:4px 10px;cursor:pointer}
@@ -162,14 +162,19 @@ const BADGE_EVERY=4000;   // a bonus badge every 4,000 points
 const MAX_BADGES=9;
 const BOMB_FUSE=10;       // seconds from planting to the blast
 const wrap=document.getElementById('wrap'),cv=document.getElementById('game'),ctx=cv.getContext('2d');
-let scale=1;
+let scale=1,VW=W,OX=0;   // VW: how wide the view is in game units; OX: extra hall shown on each side
+const VW_MAX=980;        // never wider than about 1.9 : 1
 function fit(){
-  const r=wrap.getBoundingClientRect();
-  let w=r.width,h=w*H/W;if(h>r.height){h=r.height;w=h*W/H;}
-  w=Math.max(160,w);h=w*H/W;
+  // fill up to 90% of the window's width: the three doors stay in the middle and more of the hall shows at the sides
+  const r=wrap.getBoundingClientRect(),maxW=Math.min(r.width,window.innerWidth*0.9);
+  let w,h;
+  if(maxW/r.height<W/H){w=maxW;h=w*H/W;VW=W;}                        // narrow screens (phones held upright)
+  else{h=r.height;w=Math.min(maxW,h*VW_MAX/H);VW=w/h*H;}
+  w=Math.max(160,w);h=w*H/VW;
+  OX=(VW-W)/2;
   cv.style.width=w+'px';cv.style.height=h+'px';
   const d=Math.min(window.devicePixelRatio||1,2);
-  cv.width=Math.round(w*d);cv.height=Math.round(h*d);scale=cv.width/W;
+  cv.width=Math.round(w*d);cv.height=Math.round(h*d);scale=cv.width/VW;
 }
 addEventListener('resize',fit);if(window.ResizeObserver)new ResizeObserver(fit).observe(wrap);fit();
 
@@ -734,11 +739,12 @@ cv.addEventListener('pointerdown',e=>{
   if(S.mode!=='play'){start();return;}
   if(S.paused){S.paused=false;return;}
   if(S.rest){readyUp();return;}
-  const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,y=(e.clientY-r.top)/r.height*H;
+  const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*VW-OX,y=(e.clientY-r.top)/r.height*H;
   if(y>=36&&y<=74){                                  // the ledger: jump to that door
     const sw=32,gap=5,x0=(W-(N*sw+(N-1)*gap))/2,i=Math.floor((x-x0+gap/2)/(sw+gap));
     if(i>=0&&i<N)jumpTo(i);
-  }else if(y>84&&y<430)shoot(x<165?0:x<315?1:2);   // anywhere in a door's column fires at it
+  }else if(y>84&&y<430&&(x<12||x>W-12))move(x<W/2?-1:1);   // the shadowed doors at the sides: walk that way
+  else if(y>84&&y<430)shoot(x<165?0:x<315?1:2);   // anywhere in a door's column fires at it
   else if(y>=430)move(x<W/2?-1:1);                  // the counter: left half / right half walks the hall
 });
 [['pL',()=>move(-1)],['pR',()=>move(1)],['p1',()=>shoot(0)],['p2',()=>shoot(1)],['p3',()=>shoot(2)]].forEach(([id,fn])=>{
@@ -880,23 +886,23 @@ function star(x,y,r,col){
 
 function drawWall(){
   const g=ctx.createLinearGradient(0,84,0,430);g.addColorStop(0,'#7c4f2c');g.addColorStop(1,'#5e3a1f');
-  ctx.fillStyle=g;ctx.fillRect(0,84,W,346);
+  ctx.fillStyle=g;ctx.fillRect(-OX,84,VW,346);
   // planks scroll with the hall
   const off=mod(-S.viewF*SPACING,26);
   ctx.strokeStyle='rgba(30,16,8,.35)';ctx.lineWidth=1;
-  for(let x=off-26;x<W+26;x+=26){ctx.beginPath();ctx.moveTo(x,84);ctx.lineTo(x,388);ctx.stroke();}
+  for(let x=off-26-Math.ceil(OX/26)*26;x<W+OX+26;x+=26){ctx.beginPath();ctx.moveTo(x,84);ctx.lineTo(x,388);ctx.stroke();}
   // wainscot
-  ctx.fillStyle='#4a2c17';ctx.fillRect(0,388,W,42);
-  ctx.fillStyle='#6b4224';ctx.fillRect(0,388,W,4);
+  ctx.fillStyle='#4a2c17';ctx.fillRect(-OX,388,VW,42);
+  ctx.fillStyle='#6b4224';ctx.fillRect(-OX,388,VW,4);
   // crown molding
-  ctx.fillStyle='#3a2414';ctx.fillRect(0,84,W,8);ctx.fillStyle='#8f6138';ctx.fillRect(0,92,W,2);
+  ctx.fillStyle='#3a2414';ctx.fillRect(-OX,84,VW,8);ctx.fillStyle='#8f6138';ctx.fillRect(-OX,92,VW,2);
 }
 function drawCounter(){
-  ctx.fillStyle='#3d2514';ctx.fillRect(0,430,W,H-430);
+  ctx.fillStyle='#3d2514';ctx.fillRect(-OX,430,VW,H-430);
   const g=ctx.createLinearGradient(0,430,0,452);g.addColorStop(0,'#b07a44');g.addColorStop(1,'#6b4224');
-  ctx.fillStyle=g;ctx.fillRect(0,430,W,22);
-  ctx.fillStyle='#d8b25a';ctx.fillRect(0,470,W,4);ctx.fillStyle='#8a6a2a';ctx.fillRect(0,474,W,2);
-  for(let x=20;x<W;x+=60){ctx.fillStyle='#d8b25a';ctx.fillRect(x,474,4,46);}
+  ctx.fillStyle=g;ctx.fillRect(-OX,430,VW,22);
+  ctx.fillStyle='#d8b25a';ctx.fillRect(-OX,470,VW,4);ctx.fillStyle='#8a6a2a';ctx.fillRect(-OX,474,VW,2);
+  for(let x=20-Math.ceil(OX/60)*60;x<W+OX;x+=60){ctx.fillStyle='#d8b25a';ctx.fillRect(x,474,4,46);}
   // teller's brass nameplate
   rr(W/2-118,482,236,26,4);ctx.fillStyle='#c9a24a';ctx.fill();ctx.strokeStyle='#7a5a1e';ctx.stroke();
   txt("JP'S FRONTIER SAVINGS & LOAN",W/2,495,{size:11,color:'#3a2414',font:'west'});
@@ -1158,7 +1164,7 @@ function drawBombArrow(){
   txt(Math.ceil(b.t)+'',x,y+37,{size:11,color:'#ff8a70',font:'num'});
 }
 function drawHud(){
-  ctx.fillStyle='#1d120a';ctx.fillRect(0,0,W,84);
+  ctx.fillStyle='#1d120a';ctx.fillRect(-OX,0,VW,84);
   txt('VAULT',14,14,{size:10,color:'#b39672',align:'left',font:'west'});
   const vc=S.vaultT>0?(S.vaultUp?'#ffd36b':'#ff6a50'):'#f3e3c3';
   txt('$'+S.score.toLocaleString(),14,29,{size:16,align:'left',font:'num',color:vc});
@@ -1180,7 +1186,7 @@ function drawBadgeNotice(){
   ctx.globalAlpha=1;
 }
 function drawTitle(){
-  ctx.fillStyle='rgba(20,12,7,.78)';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='rgba(20,12,7,.78)';ctx.fillRect(-OX,0,VW,H);
   txt("JP'S FRONTIER SAVINGS & LOAN",W/2,62,{size:14,color:'#d8b25a',font:'west'});
   txt('황야 은행 수비대',W/2,108,{size:46,color:'#f3e3c3'});
   ctx.fillStyle='#d8b25a';ctx.fillRect(W/2-110,138,220,2);
@@ -1210,7 +1216,7 @@ function drawTitle(){
 }
 function drawRest(){
   const r=S.rest;
-  ctx.fillStyle='rgba(20,12,7,.62)';ctx.fillRect(0,84,W,H-84);
+  ctx.fillStyle='rgba(20,12,7,.62)';ctx.fillRect(-OX,84,VW,H-84);
   rr(W/2-160,170,320,200,10);ctx.fillStyle='rgba(29,18,10,.95)';ctx.fill();ctx.strokeStyle='#6b4224';ctx.lineWidth=2;ctx.stroke();
   if(r.kind==='hit'){
     txt('숨 고르기',W/2,202,{size:26,color:'#ffd36b'});
@@ -1231,7 +1237,7 @@ function drawRest(){
   }
 }
 function drawOver(){
-  ctx.fillStyle='rgba(20,12,7,.84)';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='rgba(20,12,7,.84)';ctx.fillRect(-OX,0,VW,H);
   txt('GAME OVER',W/2,118,{size:34,color:'#c2412f',font:'west'});
   // a sheriff's title for how many days you held the bank
   const RANKS=[[25,'전설의 보안관'],[15,'연방 보안관'],[10,'베테랑 보안관'],[6,'보안관'],[3,'부보안관'],[0,'신참 보안관']];
@@ -1264,21 +1270,29 @@ function drawBoardPage(p){
   });
 }
 function draw(){
-  ctx.setTransform(scale,0,0,scale,0,0);
-  ctx.fillStyle='#2a180d';ctx.fillRect(0,0,W,H);
+  ctx.setTransform(scale,0,0,scale,OX*scale,0);
+  ctx.fillStyle='#2a180d';ctx.fillRect(-OX,0,VW,H);
   if(S.shake>0)ctx.translate(rand(-4,4)*S.shake,rand(-4,4)*S.shake);
   drawWall();
   const base=Math.floor(S.viewF);
-  for(let k=-1;k<=3;k++){const idx=base+k,cx=SLOT_X[0]+(idx-S.viewF)*SPACING;if(cx>-90&&cx<W+90)drawDoor(idx,cx);}
+  const kx=Math.ceil(OX/SPACING)+1;
+  for(let k=-kx;k<=2+kx;k++){const idx=base+k,cx=SLOT_X[0]+(idx-S.viewF)*SPACING;if(cx>-OX-90&&cx<W+OX+90)drawDoor(idx,cx);}
   // hanging lamps between doors
-  for(let k=-1;k<=3;k++){const cx=SLOT_X[0]+(base+k-S.viewF)*SPACING+SPACING/2;
+  for(let k=-kx;k<=2+kx;k++){const cx=SLOT_X[0]+(base+k-S.viewF)*SPACING+SPACING/2;
     ctx.strokeStyle='#2a1a10';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(cx,94);ctx.lineTo(cx,120);ctx.stroke();
     ctx.fillStyle='#ffd36b';ctx.beginPath();ctx.arc(cx,128,7,0,Math.PI*2);ctx.fill();ctx.fillStyle='rgba(255,211,107,.12)';ctx.beginPath();ctx.arc(cx,128,26,0,Math.PI*2);ctx.fill();}
+  // the doors beyond the three in front of you sit in shadow: you have to walk over to deal with them
+  if(OX>4){
+    const gl=ctx.createLinearGradient(-OX,0,14,0);gl.addColorStop(0,'rgba(12,7,3,.75)');gl.addColorStop(0.85,'rgba(12,7,3,.55)');gl.addColorStop(1,'rgba(12,7,3,0)');
+    ctx.fillStyle=gl;ctx.fillRect(-OX,84,OX+14,346);
+    const gr=ctx.createLinearGradient(W-14,0,W+OX,0);gr.addColorStop(0,'rgba(12,7,3,0)');gr.addColorStop(0.15,'rgba(12,7,3,.55)');gr.addColorStop(1,'rgba(12,7,3,.75)');
+    ctx.fillStyle=gr;ctx.fillRect(W-14,84,OX+14,346);
+  }
   drawCounter();
   for(const f of fx){
     if(f.type==='muzzle'){ctx.fillStyle=`rgba(255,240,180,${f.life*6})`;ctx.beginPath();ctx.arc(f.x,f.y,30,0,Math.PI*2);ctx.fill();}
     if(f.type==='enemyshot'&&f.x){ctx.fillStyle=`rgba(255,240,180,${f.life*5})`;ctx.beginPath();ctx.arc(f.x,DOOR_T+120,60,0,Math.PI*2);ctx.fill();}
-    if(f.type==='boom'){ctx.fillStyle=`rgba(255,160,60,${f.life})`;ctx.fillRect(0,0,W,H);}
+    if(f.type==='boom'){ctx.fillStyle=`rgba(255,160,60,${f.life})`;ctx.fillRect(-OX,0,VW,H);}
     const a=f.max?Math.max(0,f.life/f.max):1;
     if(f.type==='smoke'){ctx.fillStyle=`rgba(200,190,175,${0.35*a})`;ctx.beginPath();ctx.arc(f.x,f.y,f.r,0,Math.PI*2);ctx.fill();}
     if(f.type==='dust'){ctx.fillStyle=`rgba(170,130,90,${0.4*a})`;ctx.beginPath();ctx.arc(f.x,f.y,f.r,0,Math.PI*2);ctx.fill();}
@@ -1313,9 +1327,9 @@ function draw(){
   ctx.globalAlpha=1;
   for(const p of pops){ctx.globalAlpha=Math.min(1,p.life*2);txt(p.text,p.x,p.y,{size:18,color:p.color});}
   ctx.globalAlpha=1;
-  ctx.setTransform(scale,0,0,scale,0,0);
+  ctx.setTransform(scale,0,0,scale,OX*scale,0);
   drawHud();drawLedger();drawBombArrow();drawBadgeNotice();
-  if(S.flash>0){ctx.fillStyle=`rgba(194,65,47,${S.flash})`;ctx.fillRect(0,84,W,H-84);}
+  if(S.flash>0){ctx.fillStyle=`rgba(194,65,47,${S.flash})`;ctx.fillRect(-OX,84,VW,H-84);}
   if(S.mode==='title'){drawTitle();return;}
   if(S.mode==='play'){
     if(S.banner>0){ctx.globalAlpha=Math.min(1,S.banner*2);rr(W/2-130,236,260,70,8);ctx.fillStyle='rgba(20,12,7,.85)';ctx.fill();
@@ -1335,7 +1349,7 @@ function draw(){
       if(k>=1){txt(`남은 시간 보너스 +$${S.bonus.toLocaleString()}`,W/2,340,{size:17,color:'#ffd36b'});}
     }
     if(S.rest)drawRest();
-    if(S.paused){ctx.fillStyle='rgba(20,12,7,.7)';ctx.fillRect(0,0,W,H);txt('PAUSE',W/2,H/2-10,{size:28,color:'#ffd36b',font:'west'});txt('P 키나 화면을 눌러 계속',W/2,H/2+24,{size:15,color:'#b39672'});}
+    if(S.paused){ctx.fillStyle='rgba(20,12,7,.7)';ctx.fillRect(-OX,0,VW,H);txt('PAUSE',W/2,H/2-10,{size:28,color:'#ffd36b',font:'west'});txt('P 키나 화면을 눌러 계속',W/2,H/2+24,{size:15,color:'#b39672'});}
   }
   if(S.mode==='over')drawOver();
 }
