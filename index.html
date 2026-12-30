@@ -1500,6 +1500,17 @@ function drawBoardPage(p){
     txt('$'+r.score.toLocaleString(),W/2+156,y,{size:14,color:c,align:'right',font:'num'});
   });
 }
+// blur a strip of the hall by shrinking it and stretching it back (canvas blur filters are missing in Safari)
+const softA=document.createElement('canvas'),softB=document.createElement('canvas');
+function softSide(x0,x1){
+  const sx=Math.max(0,Math.round((x0+OX)*scale)),sw=Math.min(cv.width,Math.round((x1+OX)*scale))-sx,sy=Math.round(84*scale),sh=Math.round(346*scale);
+  if(sw<8)return;
+  const step=(c,src,x,y,w,h,k)=>{const q=Math.max(2,Math.round((x1-x0)/k)),r=Math.max(2,Math.round(346/k));c.width=q;c.height=r;
+    const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(src,x,y,w,h,0,0,q,r);};
+  step(softA,cv,sx,sy,sw,sh,2);step(softB,softA,0,0,softA.width,softA.height,4);step(softA,softB,0,0,softB.width,softB.height,8);
+  step(softB,softA,0,0,softA.width,softA.height,4);
+  ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.imageSmoothingQuality='high';ctx.drawImage(softB,sx,sy,sw,sh);ctx.restore();
+}
 function draw(){
   ctx.setTransform(scale,0,0,scale,OX*scale,0);
   ctx.fillStyle='#2a180d';ctx.fillRect(-OX,0,VW,H);
@@ -1514,10 +1525,15 @@ function draw(){
     ctx.fillStyle='#ffd36b';ctx.beginPath();ctx.arc(cx,128,7,0,Math.PI*2);ctx.fill();ctx.fillStyle='rgba(255,211,107,.12)';ctx.beginPath();ctx.arc(cx,128,26,0,Math.PI*2);ctx.fill();}
   // the doors beyond the three in front of you sit in shadow: you have to walk over to deal with them
   if(OX>4){
-    const gl=ctx.createLinearGradient(-OX,0,14,0);gl.addColorStop(0,'rgba(12,7,3,.75)');gl.addColorStop(0.85,'rgba(12,7,3,.55)');gl.addColorStop(1,'rgba(12,7,3,0)');
+    softSide(-OX,14);softSide(W-14,W+OX);
+    const gl=ctx.createLinearGradient(-OX,0,14,0);gl.addColorStop(0,'rgba(12,7,3,.9)');gl.addColorStop(0.8,'rgba(12,7,3,.78)');gl.addColorStop(1,'rgba(12,7,3,.3)');
     ctx.fillStyle=gl;ctx.fillRect(-OX,84,OX+14,346);
-    const gr=ctx.createLinearGradient(W-14,0,W+OX,0);gr.addColorStop(0,'rgba(12,7,3,0)');gr.addColorStop(0.15,'rgba(12,7,3,.55)');gr.addColorStop(1,'rgba(12,7,3,.75)');
+    const gr=ctx.createLinearGradient(W-14,0,W+OX,0);gr.addColorStop(0,'rgba(12,7,3,.3)');gr.addColorStop(0.2,'rgba(12,7,3,.78)');gr.addColorStop(1,'rgba(12,7,3,.9)');
     ctx.fillStyle=gr;ctx.fillRect(W-14,84,OX+14,346);
+    // the two lamps on the border stay whole and sharp
+    for(let k=-1;k<=3;k++){const cx=SLOT_X[0]+(base+k-S.viewF)*SPACING+SPACING/2,a=Math.min(1,(Math.min(cx,W-cx)+10)/20);
+      if(a<=0||(cx>50&&cx<W-50))continue;
+      ctx.globalAlpha=a;ctx.strokeStyle='#2a1a10';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(cx,94);ctx.lineTo(cx,120);ctx.stroke();ell(cx,128,7,7,'#ffd36b');ell(cx,128,26,26,'rgba(255,211,107,.12)');ctx.globalAlpha=1;}
   }
   drawCounter();
   for(const f of fx){
